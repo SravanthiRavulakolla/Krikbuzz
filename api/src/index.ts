@@ -5,6 +5,7 @@ import { connectMongo, disconnectMongo } from './db/connection';
 import { closeRedis, getRedis } from './db/redis';
 import { ensureSeedData } from './db/seed';
 import { demoSimulator } from './services/simulator';
+import { wsHub } from './services/wsHub';
 
 async function bootstrap() {
   await connectMongo();
@@ -15,6 +16,7 @@ async function bootstrap() {
 
   const app = createApp();
   const server = http.createServer(app);
+  wsHub.attach(server);
 
   server.listen(env.PORT, () => {
     console.log(`[Krikbuzz API] listening on http://localhost:${env.PORT}`);
@@ -24,6 +26,7 @@ async function bootstrap() {
   const shutdown = async () => {
     console.log('[Krikbuzz API] shutting down...');
     demoSimulator.stop();
+    await wsHub.close();
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await closeRedis();
     await disconnectMongo();
