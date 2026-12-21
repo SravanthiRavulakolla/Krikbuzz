@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <rect width="128" height="128" rx="28" fill="#060d17"/>
+  <rect x="8" y="8" width="112" height="112" rx="22" fill="#10b981"/>
+  <text x="64" y="80" text-anchor="middle" font-family="system-ui, sans-serif" font-weight="900" font-size="52" fill="#060d17">KB</text>
+</svg>

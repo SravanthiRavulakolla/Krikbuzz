@@ -1,6 +1,7 @@
 import bcrypt from 'bcrypt';
 import { Router } from 'express';
 import { z } from 'zod';
+import { env } from '../config/env';
 import { UserModel } from '../db/models';
 import { loginRateLimit, signAuthToken } from '../middleware/auth';
 
@@ -96,6 +97,38 @@ authRouter.post('/login', loginRateLimit, async (req, res) => {
       email: user.email,
       name: user.name,
       role: user.role,
+    },
+  });
+});
+
+// Quick demo fan login for judges and first-time visitors (role strictly 'fan')
+authRouter.post('/demo', async (_req, res) => {
+  const email = env.DEMO_FAN_EMAIL.toLowerCase().trim();
+  let user = await UserModel.findOne({ email });
+  if (!user) {
+    const passwordHash = await bcrypt.hash(env.DEMO_FAN_PASSWORD, 10);
+    user = await UserModel.create({
+      email,
+      passwordHash,
+      name: env.DEMO_FAN_NAME,
+      role: 'fan',
+    });
+  }
+
+  const token = signAuthToken({
+    userId: user._id.toString(),
+    email: user.email,
+    name: user.name,
+    role: 'fan',
+  });
+
+  res.json({
+    token,
+    user: {
+      id: user._id.toString(),
+      email: user.email,
+      name: user.name,
+      role: 'fan',
     },
   });
 });
