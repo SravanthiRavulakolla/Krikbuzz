@@ -1,6 +1,7 @@
 import cors from 'cors';
 import express, { NextFunction, Request, Response } from 'express';
 import { env } from './config/env';
+import { askRouter } from './routes/ask';
 import { authRouter } from './routes/auth';
 import { chatRouter } from './routes/chat';
 import { healthRouter } from './routes/health';
@@ -41,6 +42,7 @@ export function createApp() {
   app.use('/api/matches', matchesRouter);
   app.use('/api/matches', predictionsRouter);
   app.use('/api/matches', chatRouter);
+  app.use('/api/matches', askRouter);
 
   // Global error handler
   app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {

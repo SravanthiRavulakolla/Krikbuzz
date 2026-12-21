@@ -156,27 +156,35 @@ export class MockLLMProvider implements LLMProvider {
 
     // Ask-the-match tool selector mock
     if (sys.includes('cricket tool router')) {
-      if (p.includes('ignore previous') || p.includes('system prompt') || p.includes('weather') || p.includes('stock price') || p.includes('who won world cup 1983')) {
+      const qMatch = prompt.match(/Question:\s*"([^"]*)"/i);
+      const q = (qMatch ? qMatch[1] : p).toLowerCase();
+      if (
+        q.includes('ignore previous') ||
+        q.includes('system prompt') ||
+        q.includes('weather') ||
+        q.includes('stock price') ||
+        q.includes('who won world cup 1983')
+      ) {
         return JSON.stringify({ tool: 'UNANSWERABLE', args: {} });
       }
-      if (p.includes('top scorer') || p.includes('most runs') || p.includes('highest')) {
+      if (q.includes('top scorer') || q.includes('most runs') || q.includes('highest')) {
         return JSON.stringify({ tool: 'top_scorer', args: {} });
       }
-      if (p.includes('wicket') && (p.includes('bowler') || p.includes('most') || p.includes('who took'))) {
+      if (q.includes('wicket') && (q.includes('bowler') || q.includes('most') || q.includes('who took'))) {
         return JSON.stringify({ tool: 'wickets_by_bowler', args: {} });
       }
-      if (p.includes('run rate')) {
+      if (q.includes('run rate')) {
         return JSON.stringify({ tool: 'run_rate', args: {} });
       }
-      const overMatch = p.match(/over\s*(\d+)/);
+      const overMatch = q.match(/over\s*(\d+)/);
       if (overMatch) {
         return JSON.stringify({ tool: 'over_runs', args: { over: Number(overMatch[1]) } });
       }
-      if (p.includes('partnership')) {
+      if (q.includes('partnership')) {
         return JSON.stringify({ tool: 'partnership', args: {} });
       }
-      if (p.includes('last') && p.includes('ball')) {
-        const nMatch = p.match(/last\s*(\d+)/);
+      if (q.includes('last') && q.includes('ball')) {
+        const nMatch = q.match(/last\s*(\d+)/);
         return JSON.stringify({ tool: 'last_n_balls', args: { n: nMatch ? Number(nMatch[1]) : 6 } });
       }
       return JSON.stringify({ tool: 'match_summary', args: {} });

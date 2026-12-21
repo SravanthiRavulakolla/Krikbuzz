@@ -17,6 +17,7 @@ let port = 0;
 interface BallMsg {
   type: string;
   seq: number;
+  receivedAtMs?: number;
   [key: string]: unknown;
 }
 
@@ -28,6 +29,7 @@ function connectWs(url: string): Promise<{ ws: WebSocket; messages: BallMsg[] }>
     ws.on('message', (data) => {
       try {
         const parsed = JSON.parse(data.toString()) as BallMsg;
+        parsed.receivedAtMs = Date.now();
         messages.push(parsed);
         if (!resolved && parsed.type === 'ready') {
           resolved = true;
@@ -98,8 +100,9 @@ describe('Milestone B WebSocket hub & lossless replay tests', () => {
     // Each ball's publish-to-client fan-out latency must be < 1000ms
     for (const msg of ballMsgs) {
       const publishedAt = Number(msg.publishedAtMs);
+      const receivedAt = Number(msg.receivedAtMs);
       expect(Number.isFinite(publishedAt)).toBe(true);
-      expect(Date.now() - publishedAt).toBeLessThan(1000);
+      expect(receivedAt - publishedAt).toBeLessThan(1000);
     }
 
     ws.close();
