@@ -29,7 +29,7 @@ flowchart LR
 - **`/api`**: Node 20, TypeScript (strict), Express, `ws`, Mongoose (MongoDB Atlas), `ioredis` (Upstash TLS / local Redis), `zod`, `bcrypt`, `jsonwebtoken`, `web-push`, `vitest` + `supertest`.
 - **`/web`**: Next.js 15 App Router, React 19, TypeScript, Tailwind CSS, PWA Service Worker (`sw.js`) + offline scorecard cache + Web Push + Web Speech API.
 - **`/scripts`**: `load-test.ts` (50 concurrent WebSocket clients + forced reconnect gap test).
-- **Deploy**: `render.yaml` Blueprint for Render (`krikbuzz-api`, `krikbuzz-web`, Render Key Value / Redis).
+- **Deploy**: API on **Render** (`render.yaml`, Node free tier from `/api`), Frontend on **Vercel** (Next.js from `/web`).
 
 ---
 
@@ -102,6 +102,33 @@ PORT=4001 npm --prefix api run dev
 # Terminal 2
 PORT=4002 SIMULATOR_ENABLED=true npm --prefix api run dev
 ```
+
+---
+
+## Deployment (Render API + Vercel Web)
+
+### 1. API & WebSocket Hub on Render (`/api`)
+[render.yaml](render.yaml) defines **only** the `krikbuzz-api` Node web service (free plan, `rootDir: api`, health check `/api/health`).
+
+1. In Render, click **New → Blueprint** and connect this GitHub repository.
+2. Render creates `krikbuzz-api` with `buildCommand: npm ci --include=dev && npm run build` and `startCommand: npm start`.
+3. Set the required environment variables (marked `sync: false`):
+   - `MONGODB_URI` — MongoDB Atlas connection string
+   - `REDIS_URL` — Upstash Redis TLS URL (`rediss://...`)
+   - `ADMIN_EMAIL` & `ADMIN_PASSWORD` — seeded admin account
+   - `DEMO_FAN_PASSWORD` — password for the demo fan account
+   - `GEMINI_API_KEY` (and optional `GROQ_API_KEY`)
+   - `CORS_ORIGIN` — your Vercel frontend URL(s), comma-separated (e.g. `https://krikbuzz.vercel.app` or `https://krikbuzz.vercel.app,http://localhost:3000`; trailing slashes are ignored and wildcard subdomains like `https://*.vercel.app` are supported)
+   - `VAPID_PUBLIC_KEY` & `VAPID_PRIVATE_KEY` — Web Push keys for wicket alerts
+4. Keep the free-tier service awake by pinging `https://<your-api>.onrender.com/api/health` every 10 minutes with a cron/uptime monitor.
+
+### 2. Frontend on Vercel (`/web`)
+1. In Vercel, import the same GitHub repository and set **Root Directory** to `web`.
+2. Framework preset: **Next.js** (default build command `next build`).
+3. Add Environment Variables:
+   - `NEXT_PUBLIC_API_URL=https://<your-api>.onrender.com`
+   - `NEXT_PUBLIC_WS_URL=wss://<your-api>.onrender.com`
+4. Deploy. After Vercel assigns the production domain, confirm it is listed in Render's `CORS_ORIGIN` (and redeploy Render if updated).
 
 ---
 

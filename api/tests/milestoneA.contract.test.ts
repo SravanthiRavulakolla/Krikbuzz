@@ -40,6 +40,17 @@ describe('Milestone A contract tests', () => {
     expect(res.body).toEqual({ status: 'ok' });
   });
 
+  it('CORS allows configured CORS_ORIGIN and rejects unconfigured origins', async () => {
+    const allowedOrigin = env.CORS_ORIGIN.split(',')[0].trim().replace(/\/+$/, '');
+    const okRes = await request(app).get('/api/health').set('Origin', allowedOrigin);
+    expect(okRes.headers['access-control-allow-origin']).toBe(allowedOrigin);
+
+    const blockedRes = await request(app)
+      .get('/api/health')
+      .set('Origin', 'https://untrusted.example.com');
+    expect(blockedRes.headers['access-control-allow-origin']).toBeUndefined();
+  });
+
   it('POST /api/auth/signup ignores role in body and enforces fan role', async () => {
     const res = await request(app).post('/api/auth/signup').send({
       email: 'testfan@krikbuzz.live',

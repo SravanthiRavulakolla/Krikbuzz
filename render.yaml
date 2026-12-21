@@ -1,31 +1,21 @@
 services:
-  - type: keyvalue
-    name: krikbuzz-redis
-    plan: free
-    ipAllowList: []
-
   - type: web
     name: krikbuzz-api
     runtime: node
     plan: free
     rootDir: api
-    buildCommand: npm ci && npm run build
+    buildCommand: npm ci --include=dev && npm run build
     startCommand: npm start
     healthCheckPath: /api/health
     envVars:
       - key: NODE_ENV
         value: production
-      - key: PORT
-        value: 4000
       - key: MONGODB_URI
         sync: false
       - key: MONGODB_DB_NAME
         value: krikbuzz
       - key: REDIS_URL
-        fromService:
-          type: keyvalue
-          name: krikbuzz-redis
-          property: connectionString
+        sync: false
       - key: JWT_SECRET
         generateValue: true
       - key: ADMIN_EMAIL
@@ -34,6 +24,10 @@ services:
         sync: false
       - key: ADMIN_NAME
         value: Krikbuzz Admin
+      - key: DEMO_FAN_EMAIL
+        value: fan@krikbuzz.live
+      - key: DEMO_FAN_PASSWORD
+        sync: false
       - key: LLM_PROVIDER
         value: gemini
       - key: GEMINI_API_KEY
@@ -46,18 +40,9 @@ services:
         value: "2500"
       - key: CORS_ORIGIN
         sync: false
-
-  - type: web
-    name: krikbuzz-web
-    runtime: node
-    plan: free
-    rootDir: web
-    buildCommand: npm ci && npm run build
-    startCommand: npm start
-    envVars:
-      - key: NODE_ENV
-        value: production
-      - key: NEXT_PUBLIC_API_URL
+      - key: VAPID_PUBLIC_KEY
         sync: false
-      - key: NEXT_PUBLIC_WS_URL
+      - key: VAPID_PRIVATE_KEY
         sync: false
+      - key: VAPID_SUBJECT
+        value: mailto:admin@krikbuzz.live

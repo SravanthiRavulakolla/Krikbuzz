@@ -27,11 +27,29 @@ export function createApp() {
 
   const app = express();
 
-  const allowedOrigins = env.CORS_ORIGIN.split(',').map((s) => s.trim());
+  const normalizeOrigin = (value: string) => value.trim().replace(/\/+$/, '');
+  const allowedOrigins = env.CORS_ORIGIN.split(',')
+    .map(normalizeOrigin)
+    .filter(Boolean);
+
+  const isOriginAllowed = (origin: string): boolean => {
+    const normalized = normalizeOrigin(origin);
+    return allowedOrigins.some((pattern) => {
+      if (pattern === '*' || pattern === normalized) return true;
+      if (pattern.includes('*.')) {
+        const escaped = pattern
+          .replace(/[.+?^${}()|[\]\\]/g, '\\$&')
+          .replace('\\*', '[^.]+');
+        return new RegExp(`^${escaped}$`, 'i').test(normalized);
+      }
+      return false;
+    });
+  };
+
   app.use(
     cors({
       origin: (origin, callback) => {
-        if (!origin || allowedOrigins.includes('*') || allowedOrigins.includes(origin)) {
+        if (!origin || isOriginAllowed(origin)) {
           callback(null, true);
         } else {
           callback(null, false);
