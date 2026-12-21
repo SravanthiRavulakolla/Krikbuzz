@@ -1,5 +1,6 @@
 import http from 'http';
 import { URL } from 'url';
+import Redis from 'ioredis';
 import WebSocket, { WebSocketServer } from 'ws';
 import { BallModel, MatchModel } from '../db/models';
 import { getRedis, getRedisSubscriber } from '../db/redis';
@@ -27,6 +28,20 @@ export class WsHub {
   private latencySamplesMs: number[] = [];
   private totalBroadcasts = 0;
 
+  constructor(
+    private readonly customPub?: Redis,
+    private readonly customSub?: Redis,
+    private readonly bindEventBus = true
+  ) {}
+
+  private pubClient(): Redis {
+    return this.customPub ?? getRedis();
+  }
+
+  private subClient(): Redis {
+    return this.customSub ?? getRedisSubscriber();
+  }
+
   attach(server: http.Server): void {
     if (this.wss) return;
 
@@ -48,7 +63,7 @@ export class WsHub {
     });
 
     // Subscribe Redis pub/sub dispatcher once
-    const sub = getRedisSubscriber();
+    const sub = this.subClient();
     sub.on('message', (channel, message) => {
       if (!channel.startsWith(CHANNEL_PREFIX)) return;
       try {
@@ -60,13 +75,15 @@ export class WsHub {
     });
 
     // Hook internal eventBus -> Redis Pub/Sub (or local fallback if Redis not ready)
-    this.unregisterEventBus = registerMatchEventHandler(async (event) => {
-      const payload = {
-        ...event,
-        publishedAtMs: Date.now(),
-      };
-      await this.publish(payload);
-    });
+    if (this.bindEventBus) {
+      this.unregisterEventBus = registerMatchEventHandler(async (event) => {
+        const payload = {
+          ...event,
+          publishedAtMs: Date.now(),
+        };
+        await this.publish(payload);
+      });
+    }
 
     // Heartbeat ping/pong cleanup every 25s
     this.heartbeatTimer = setInterval(() => {
@@ -89,7 +106,7 @@ export class WsHub {
     if (this.subscribedChannels.has(channel)) return;
     this.subscribedChannels.add(channel);
     try {
-      const sub = getRedisSubscriber();
+      const sub = this.subClient();
       await sub.subscribe(channel);
     } catch (err) {
       this.subscribedChannels.delete(channel);
@@ -102,7 +119,7 @@ export class WsHub {
     const serialized = JSON.stringify(event);
 
     try {
-      const redis = getRedis();
+      const redis = this.pubClient();
       if (redis.status === 'ready') {
         await this.ensureRedisChannel(event.matchId);
         await redis.publish(channel, serialized);

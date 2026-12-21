@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { BallModel, MatchModel } from '../db/models';
+import { BallModel, InningsSummaryModel, MatchModel } from '../db/models';
 import { requireAdmin, requireAuth } from '../middleware/auth';
 import { computeScoreboard } from '../services/scoreboard';
 import { simulateSingleBall } from '../services/simulator';
@@ -102,4 +102,12 @@ matchesRouter.post('/:id/simulate', requireAuth, requireAdmin, async (req, res) 
 
   const result = await simulateSingleBall(matchId, parsed.data);
   res.json(result);
+});
+
+matchesRouter.get('/:id/summary', async (req, res) => {
+  const matchId = String(req.params.id);
+  const summary = await InningsSummaryModel.findOne({ matchId })
+    .sort({ createdAt: -1 })
+    .lean();
+  res.json({ summary: summary ?? null });
 });

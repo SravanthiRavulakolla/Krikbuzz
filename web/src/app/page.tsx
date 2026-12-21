@@ -8,6 +8,7 @@ import { BallTimeline } from '@/components/BallTimeline';
 import { ChatPanel } from '@/components/ChatPanel';
 import { FeedPanel } from '@/components/FeedPanel';
 import { PredictionsPanel } from '@/components/PredictionsPanel';
+import { PwaControls } from '@/components/PwaControls';
 import { ScoreboardHero } from '@/components/ScoreboardHero';
 import { demoLogin } from '@/lib/api';
 import { User } from '@/lib/types';
@@ -107,6 +108,7 @@ export default function MatchCentrePage() {
           </div>
 
           <div className="flex items-center gap-2">
+            <PwaControls />
             <Link
               href="/status"
               className="rounded-lg border border-slate-800 bg-pitch-900 px-2.5 py-1.5 text-[11px] font-medium text-slate-300 hover:border-slate-600 hover:text-white"

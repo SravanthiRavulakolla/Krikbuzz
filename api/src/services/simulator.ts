@@ -67,19 +67,23 @@ type InningsEndHook = (params: {
 }) => Promise<void>;
 
 type CommentaryHook = (ball: IBall) => void;
+type WicketHook = (ball: IBall) => Promise<void>;
 
 let overEndHook: OverEndHook | null = null;
 let inningsEndHook: InningsEndHook | null = null;
 let commentaryHook: CommentaryHook | null = null;
+let wicketHook: WicketHook | null = null;
 
 export function setSimulatorHooks(hooks: {
   onOverEnd?: OverEndHook;
   onInningsEnd?: InningsEndHook;
   onBallCreated?: CommentaryHook;
+  onWicket?: WicketHook;
 }): void {
   if (hooks.onOverEnd) overEndHook = hooks.onOverEnd;
   if (hooks.onInningsEnd) inningsEndHook = hooks.onInningsEnd;
   if (hooks.onBallCreated) commentaryHook = hooks.onBallCreated;
+  if (hooks.onWicket) wicketHook = hooks.onWicket;
 }
 
 function pickRandomOutcome(): {
@@ -261,6 +265,12 @@ export async function simulateSingleBall(
 
   if (commentaryHook) {
     commentaryHook(ballObj);
+  }
+
+  if (ballObj.wicket && wicketHook) {
+    void wicketHook(ballObj).catch((err) => {
+      console.error('[Simulator] wicketHook error:', (err as Error).message);
+    });
   }
 
   // Trigger over-end scoring if this legal ball completed the over
