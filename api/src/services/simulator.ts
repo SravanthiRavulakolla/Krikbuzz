@@ -228,9 +228,6 @@ export async function simulateSingleBall(
     commentary: null,
   });
 
-  match.lastSeq = seq;
-  await match.save();
-
   const ballObj = created.toObject();
   const updatedBalls = [...currentBalls, ballObj];
   const updatedScoreboard = computeScoreboard(updatedBalls, {
@@ -239,25 +236,28 @@ export async function simulateSingleBall(
     targetRuns: match.targetRuns,
   });
 
-  // Publish immediately (non-blocking commentary runs asynchronously)
-  await publishMatchEvent({
-    type: 'ball',
-    matchId,
-    seq: ballObj.seq,
-    ball: ballObj,
-    scoreboard: updatedScoreboard,
-    match: {
-      id: match._id,
-      title: match.title,
-      teamA: match.teamA,
-      teamB: match.teamB,
-      oversLimit: match.oversLimit,
-      currentInnings: match.currentInnings,
-      loopNumber: match.loopNumber,
-      targetRuns: match.targetRuns,
-      lastSeq: match.lastSeq,
-    },
-  });
+  // Update match.lastSeq concurrently with publishing the ball event
+  await Promise.all([
+    MatchModel.updateOne({ _id: matchId }, { $set: { lastSeq: seq } }),
+    publishMatchEvent({
+      type: 'ball',
+      matchId,
+      seq: ballObj.seq,
+      ball: ballObj,
+      scoreboard: updatedScoreboard,
+      match: {
+        id: match._id,
+        title: match.title,
+        teamA: match.teamA,
+        teamB: match.teamB,
+        oversLimit: match.oversLimit,
+        currentInnings: match.currentInnings,
+        loopNumber: match.loopNumber,
+        targetRuns: match.targetRuns,
+        lastSeq: seq,
+      },
+    }),
+  ]);
 
   if (commentaryHook) {
     commentaryHook(ballObj);

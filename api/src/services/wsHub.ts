@@ -253,6 +253,15 @@ export class WsHub {
       }
 
       session.state = 'live';
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(
+          JSON.stringify({
+            type: 'ready',
+            matchId,
+            lastSeq: session.lastSentSeq,
+          })
+        );
+      }
     } catch (err) {
       console.error('[WsHub] replay error:', (err as Error).message);
       this.cleanupClient(session);

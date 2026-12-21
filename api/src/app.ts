@@ -2,11 +2,21 @@ import cors from 'cors';
 import express, { NextFunction, Request, Response } from 'express';
 import { env } from './config/env';
 import { authRouter } from './routes/auth';
+import { chatRouter } from './routes/chat';
 import { healthRouter } from './routes/health';
 import { matchesRouter } from './routes/matches';
+import { predictionsRouter } from './routes/predictions';
 import { statusRouter } from './routes/status';
+import { commentaryQueue } from './services/commentary';
+import { scoreOverPredictions } from './services/predictions';
+import { setSimulatorHooks } from './services/simulator';
 
 export function createApp() {
+  setSimulatorHooks({
+    onOverEnd: scoreOverPredictions,
+    onBallCreated: (ball) => commentaryQueue.enqueue(ball),
+  });
+
   const app = express();
 
   const allowedOrigins = env.CORS_ORIGIN.split(',').map((s) => s.trim());
@@ -29,6 +39,8 @@ export function createApp() {
   app.use('/api', statusRouter);
   app.use('/api/auth', authRouter);
   app.use('/api/matches', matchesRouter);
+  app.use('/api/matches', predictionsRouter);
+  app.use('/api/matches', chatRouter);
 
   // Global error handler
   app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {

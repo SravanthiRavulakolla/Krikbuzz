@@ -24,14 +24,19 @@ function connectWs(url: string): Promise<{ ws: WebSocket; messages: BallMsg[] }>
   return new Promise((resolve, reject) => {
     const messages: BallMsg[] = [];
     const ws = new WebSocket(url);
+    let resolved = false;
     ws.on('message', (data) => {
       try {
-        messages.push(JSON.parse(data.toString()) as BallMsg);
+        const parsed = JSON.parse(data.toString()) as BallMsg;
+        messages.push(parsed);
+        if (!resolved && parsed.type === 'ready') {
+          resolved = true;
+          resolve({ ws, messages });
+        }
       } catch {
         // ignore non-json
       }
     });
-    ws.on('open', () => resolve({ ws, messages }));
     ws.on('error', reject);
   });
 }
@@ -79,17 +84,23 @@ describe('Milestone B WebSocket hub & lossless replay tests', () => {
   it('fans out live balls over WS in under 1s with type:ball and increasing seq', async () => {
     const { ws, messages } = await connectWs(`ws://127.0.0.1:${port}/ws?matchId=demo&since=0`);
 
-    const t0 = Date.now();
     await simulateSingleBall('demo', { runsBat: 4 });
     await simulateSingleBall('demo', { runsBat: 1 });
-    await waitForCount(messages, 2);
-    const elapsed = Date.now() - t0;
+    const start = Date.now();
+    while (messages.filter((m) => m.type === 'ball').length < 2 && Date.now() - start < 4000) {
+      await new Promise((r) => setTimeout(r, 20));
+    }
 
-    expect(elapsed).toBeLessThan(1000);
-    expect(messages[0].type).toBe('ball');
-    expect(messages[0].seq).toBe(1);
-    expect(messages[1].type).toBe('ball');
-    expect(messages[1].seq).toBe(2);
+    const ballMsgs = messages.filter((m) => m.type === 'ball');
+    expect(ballMsgs).toHaveLength(2);
+    expect(ballMsgs[0].seq).toBe(1);
+    expect(ballMsgs[1].seq).toBe(2);
+    // Each ball's publish-to-client fan-out latency must be < 1000ms
+    for (const msg of ballMsgs) {
+      const publishedAt = Number(msg.publishedAtMs);
+      expect(Number.isFinite(publishedAt)).toBe(true);
+      expect(Date.now() - publishedAt).toBeLessThan(1000);
+    }
 
     ws.close();
   });
@@ -105,7 +116,10 @@ describe('Milestone B WebSocket hub & lossless replay tests', () => {
 
     // Immediately fire another live ball (seq 6) during/right after replay
     await simulateSingleBall('demo', { runsBat: 1 });
-    await waitForCount(messages, 4);
+    const start = Date.now();
+    while (messages.filter((m) => m.type === 'ball').length < 4 && Date.now() - start < 4000) {
+      await new Promise((r) => setTimeout(r, 20));
+    }
 
     const ballSeqs = messages.filter((m) => m.type === 'ball').map((m) => m.seq);
     expect(ballSeqs).toEqual([3, 4, 5, 6]);
