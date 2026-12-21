@@ -213,13 +213,22 @@ export class WsHub {
     await this.ensureRedisChannel(matchId);
 
     try {
-      // Replay missed balls seq > since from MongoDB in ascending order
-      const missedBalls = await BallModel.find({
-        matchId,
-        seq: { $gt: since },
-      })
-        .sort({ seq: 1 })
-        .lean();
+      // Replay missed balls seq > since from MongoDB in ascending order.
+      // For cold-start (since === 0), cap replay to latest 200 balls; for reconnects (since > 0), replay all missed balls.
+      const missedBalls =
+        since === 0
+          ? (
+              await BallModel.find({ matchId, seq: { $gt: 0 } })
+                .sort({ seq: -1 })
+                .limit(200)
+                .lean()
+            ).reverse()
+          : await BallModel.find({
+              matchId,
+              seq: { $gt: since },
+            })
+              .sort({ seq: 1 })
+              .lean();
 
       if (missedBalls.length > 0 && ws.readyState === WebSocket.OPEN) {
         // Precompute current-innings balls once to attach scoreboard on final replayed ball

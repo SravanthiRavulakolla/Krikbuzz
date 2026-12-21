@@ -32,6 +32,7 @@ export default function MatchCentrePage() {
     leaderboard,
     inningsSummary,
     connectionState,
+    showReconnectBanner,
     lastSeq,
     loading,
     error,
@@ -138,16 +139,22 @@ export default function MatchCentrePage() {
 
       {/* Reconnecting / Offline / Error banners */}
       <div className="mx-auto max-w-2xl px-4 pt-3 space-y-2">
-        {(connectionState === 'reconnecting' || connectionState === 'connecting') && (
+        {fromCache && connectionState !== 'live' && (
+          <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-pitch-900/90 px-3.5 py-1.5 text-[11px] text-slate-300">
+            <span>Last known scorecard</span>
+            <span className="inline-flex items-center gap-1.5 text-emerald-300 font-medium">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              Live in a moment
+            </span>
+          </div>
+        )}
+
+        {showReconnectBanner && connectionState !== 'live' && connectionState !== 'offline' && (
           <div
             role="status"
             className="rounded-xl border border-amber-500/40 bg-amber-500/15 px-3.5 py-2 text-xs font-medium text-amber-200 flex items-center justify-between"
           >
-            <span>
-              {connectionState === 'connecting'
-                ? 'Connecting to live match stream…'
-                : `Reconnecting… catching up from ball #${lastSeq}`}
-            </span>
+            <span>Reconnecting… catching up from ball #{lastSeq}</span>
             <span className="font-mono text-[11px]">seq #{lastSeq}</span>
           </div>
         )}

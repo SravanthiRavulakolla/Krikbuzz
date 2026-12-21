@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import { env } from '../config/env';
+import { BallModel } from './models';
 
 let connected = false;
 
@@ -12,8 +13,17 @@ export async function connectMongo(): Promise<typeof mongoose> {
     autoIndex: true,
     serverSelectionTimeoutMS: 10000,
   });
+  await ensureBallIndexes();
   connected = true;
   return mongoose;
+}
+
+export async function ensureBallIndexes(): Promise<boolean> {
+  await BallModel.createIndexes();
+  const indexes = await BallModel.collection.indexes();
+  return indexes.some(
+    (idx) => idx.key && idx.key.matchId === 1 && idx.key.seq === 1
+  );
 }
 
 export async function disconnectMongo(): Promise<void> {

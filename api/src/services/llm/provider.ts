@@ -173,7 +173,7 @@ export class MockLLMProvider implements LLMProvider {
       if (q.includes('wicket') && (q.includes('bowler') || q.includes('most') || q.includes('who took'))) {
         return JSON.stringify({ tool: 'wickets_by_bowler', args: {} });
       }
-      if (q.includes('run rate')) {
+      if (q.includes('run rate') || /\brr\b/.test(q)) {
         return JSON.stringify({ tool: 'run_rate', args: {} });
       }
       const overMatch = q.match(/over\s*(\d+)/);
@@ -183,11 +183,31 @@ export class MockLLMProvider implements LLMProvider {
       if (q.includes('partnership')) {
         return JSON.stringify({ tool: 'partnership', args: {} });
       }
+      if (
+        q.includes('bowling') ||
+        q.includes('current bowler') ||
+        q.includes('batting') ||
+        q.includes('on strike') ||
+        q.includes('crease') ||
+        q.includes('last ball')
+      ) {
+        return JSON.stringify({ tool: 'last_n_balls', args: { n: 1 } });
+      }
       if (q.includes('last') && q.includes('ball')) {
         const nMatch = q.match(/last\s*(\d+)/);
         return JSON.stringify({ tool: 'last_n_balls', args: { n: nMatch ? Number(nMatch[1]) : 6 } });
       }
-      return JSON.stringify({ tool: 'match_summary', args: {} });
+      if (
+        q.includes('score') ||
+        q.includes('summary') ||
+        q.includes('status') ||
+        q.includes('match') ||
+        q.includes('playing') ||
+        q.includes('overs')
+      ) {
+        return JSON.stringify({ tool: 'match_summary', args: {} });
+      }
+      return JSON.stringify({ tool: 'UNANSWERABLE', args: {} });
     }
 
     // Ask-the-match answer formatter mock

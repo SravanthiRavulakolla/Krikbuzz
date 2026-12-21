@@ -23,6 +23,7 @@ export function useMatchSocket(matchId: string) {
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [inningsSummary, setInningsSummary] = useState<InningsSummaryEvent | null>(null);
   const [connectionState, setConnectionState] = useState<ConnectionState>('connecting');
+  const [showReconnectBanner, setShowReconnectBanner] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState('');
@@ -33,7 +34,24 @@ export function useMatchSocket(matchId: string) {
   const attemptRef = useRef<number>(0);
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const unmountedRef = useRef(false);
+
+  const clearBannerTimer = useCallback(() => {
+    if (bannerTimerRef.current) {
+      clearTimeout(bannerTimerRef.current);
+      bannerTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleReconnectBanner = useCallback(() => {
+    if (bannerTimerRef.current) return;
+    bannerTimerRef.current = setTimeout(() => {
+      if (!unmountedRef.current) {
+        setShowReconnectBanner(true);
+      }
+    }, 3000);
+  }, []);
 
   const saveSnapshot = useCallback(
     (m: MatchSummary | null, sb: Scoreboard | null, b: Ball[]) => {
@@ -43,7 +61,7 @@ export function useMatchSocket(matchId: string) {
           JSON.stringify({
             match: m,
             scoreboard: sb,
-            balls: b.slice(-40),
+            balls: b.slice(-30),
             savedAt: Date.now(),
           })
         );
@@ -65,52 +83,72 @@ export function useMatchSocket(matchId: string) {
       };
       if (parsed.match) setMatch(parsed.match);
       if (parsed.scoreboard) setScoreboard(parsed.scoreboard);
-      if (Array.isArray(parsed.balls)) {
+      if (Array.isArray(parsed.balls) && parsed.balls.length > 0) {
         setBalls(parsed.balls);
         for (const ball of parsed.balls) {
           seenSeqsRef.current.add(ball.seq);
           if (ball.seq > lastSeqRef.current) lastSeqRef.current = ball.seq;
         }
       }
-      setFromCache(true);
-      return true;
+      if (parsed.scoreboard || (Array.isArray(parsed.balls) && parsed.balls.length > 0)) {
+        setFromCache(true);
+        setLoading(false);
+        return true;
+      }
+      return false;
     } catch {
       return false;
     }
   }, []);
 
   const loadInitial = useCallback(async () => {
-    setLoading(true);
     setError(null);
     try {
       const [matchesRes, ballsRes, lbRes, chatRes] = await Promise.all([
         fetchMatches(),
-        fetchBallsSince(matchId, 0),
+        fetchBallsSince(matchId, 0, 30),
         fetchLeaderboard(matchId),
         fetchChatHistory(matchId),
       ]);
 
-      const found = matchesRes.matches.find((m) => m.id === matchId) ?? matchesRes.matches[0] ?? null;
+      const found =
+        matchesRes.matches.find((m) => m.id === matchId) ?? matchesRes.matches[0] ?? null;
       if (found) {
         setMatch(found);
         setScoreboard(found.scoreboard);
       }
 
       const initialBalls = ballsRes.balls;
-      seenSeqsRef.current = new Set(initialBalls.map((b) => b.seq));
-      lastSeqRef.current =
-        initialBalls.length > 0 ? initialBalls[initialBalls.length - 1].seq : found?.lastSeq ?? 0;
+      const mergedMap = new Map<number, Ball>();
+      for (const b of initialBalls) {
+        mergedMap.set(b.seq, b);
+        seenSeqsRef.current.add(b.seq);
+        if (b.seq > lastSeqRef.current) lastSeqRef.current = b.seq;
+      }
 
-      setBalls(initialBalls);
+      setBalls((prev) => {
+        for (const b of prev) {
+          if (!mergedMap.has(b.seq) && b.seq > lastSeqRef.current - 30) {
+            mergedMap.set(b.seq, b);
+          }
+        }
+        const sorted = [...mergedMap.values()].sort((a, b) => a.seq - b.seq);
+        return sorted.slice(-200);
+      });
+
+      if (found && found.lastSeq > lastSeqRef.current) {
+        lastSeqRef.current = found.lastSeq;
+      }
+
       setLeaderboard(lbRes.leaderboard);
       setChatMessages(chatRes.messages);
       setFromCache(false);
       saveSnapshot(found, found?.scoreboard ?? null, initialBalls);
     } catch (err) {
-      const cached = hydrateFromCache();
+      const hasCached = Boolean(scoreboard || balls.length > 0);
       setError(
-        cached
-          ? 'Showing offline cached scorecard — live connection unavailable.'
+        hasCached
+          ? 'Showing last known cached scorecard — live connection unavailable.'
           : (err as Error).message || 'Failed to load match data'
       );
       if (!navigator.onLine) {
@@ -119,10 +157,15 @@ export function useMatchSocket(matchId: string) {
     } finally {
       setLoading(false);
     }
-  }, [hydrateFromCache, matchId, saveSnapshot]);
+  }, [balls.length, matchId, saveSnapshot, scoreboard]);
 
   useEffect(() => {
     unmountedRef.current = false;
+
+    // 1. Hydrate cached scoreboard & balls immediately for instant first paint
+    hydrateFromCache();
+
+    // 2. Fetch REST data AND open WebSocket in parallel
     void loadInitial();
 
     const connect = () => {
@@ -131,6 +174,8 @@ export function useMatchSocket(matchId: string) {
         setConnectionState('offline');
         return;
       }
+
+      scheduleReconnectBanner();
 
       const since = lastSeqRef.current;
       const wsUrl = `${WS_BASE}/ws?matchId=${encodeURIComponent(matchId)}&since=${since}`;
@@ -145,6 +190,8 @@ export function useMatchSocket(matchId: string) {
         try {
           const msg = JSON.parse(evt.data as string) as Record<string, unknown>;
           if (msg.type === 'ready') {
+            clearBannerTimer();
+            setShowReconnectBanner(false);
             setConnectionState('live');
             setFromCache(false);
             setError(null);
@@ -160,24 +207,27 @@ export function useMatchSocket(matchId: string) {
             if (seq > lastSeqRef.current) lastSeqRef.current = seq;
 
             setBalls((prev) => {
-              // If demo looped to a new loopNumber, keep full seq history or trim gracefully
-              const next = [...prev, ball];
-              return next.length > 200 ? next.slice(-200) : next;
+              const next = [...prev, ball].sort((a, b) => a.seq - b.seq);
+              const trimmed = next.length > 200 ? next.slice(-200) : next;
+              if (msg.scoreboard) {
+                const sb = msg.scoreboard as Scoreboard;
+                setScoreboard(sb);
+                setMatch((prevMatch) => {
+                  const updated = msg.match
+                    ? {
+                        ...(prevMatch ?? ({} as MatchSummary)),
+                        ...(msg.match as Partial<MatchSummary>),
+                        scoreboard: sb,
+                      }
+                    : prevMatch
+                      ? { ...prevMatch, lastSeq: seq, scoreboard: sb }
+                      : null;
+                  saveSnapshot(updated, sb, trimmed);
+                  return updated;
+                });
+              }
+              return trimmed;
             });
-
-            if (msg.scoreboard) {
-              const sb = msg.scoreboard as Scoreboard;
-              setScoreboard(sb);
-              setMatch((prev) => {
-                const updated = msg.match
-                  ? { ...(prev ?? ({} as MatchSummary)), ...(msg.match as Partial<MatchSummary>), scoreboard: sb }
-                  : prev
-                    ? { ...prev, lastSeq: seq, scoreboard: sb }
-                    : null;
-                saveSnapshot(updated, sb, [ball]);
-                return updated;
-              });
-            }
 
             const outcomeText = ball.wicket
               ? `Wicket! ${ball.batter} out`
@@ -231,6 +281,7 @@ export function useMatchSocket(matchId: string) {
       ws.onclose = () => {
         if (unmountedRef.current) return;
         setConnectionState(navigator.onLine ? 'reconnecting' : 'offline');
+        scheduleReconnectBanner();
         const exp = Math.min(15_000, 500 * Math.pow(2, attemptRef.current));
         const jitter = Math.floor(Math.random() * 500);
         attemptRef.current += 1;
@@ -246,6 +297,7 @@ export function useMatchSocket(matchId: string) {
 
     const handleOnline = () => {
       setConnectionState('reconnecting');
+      scheduleReconnectBanner();
       if (wsRef.current) {
         wsRef.current.close();
       } else {
@@ -261,12 +313,14 @@ export function useMatchSocket(matchId: string) {
 
     return () => {
       unmountedRef.current = true;
+      clearBannerTimer();
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
       if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
       if (wsRef.current) wsRef.current.close();
     };
-  }, [loadInitial, matchId, saveSnapshot]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [matchId]);
 
   return {
     match,
@@ -276,6 +330,7 @@ export function useMatchSocket(matchId: string) {
     leaderboard,
     inningsSummary,
     connectionState,
+    showReconnectBanner,
     lastSeq: lastSeqRef.current,
     loading,
     error,

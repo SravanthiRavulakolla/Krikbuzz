@@ -25,6 +25,7 @@ chatRouter.get('/:id/chat', async (req, res) => {
     .limit(50)
     .lean();
 
+  res.setHeader('Cache-Control', 'no-store');
   res.json({ messages: messages.reverse() });
 });
 

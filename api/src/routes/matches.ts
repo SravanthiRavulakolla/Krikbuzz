@@ -41,6 +41,7 @@ matchesRouter.get('/', async (_req, res) => {
     })
   );
 
+  res.setHeader('Cache-Control', 'no-store');
   res.json({ matches: enriched });
 });
 
@@ -63,13 +64,37 @@ matchesRouter.get('/:id/balls', async (req, res) => {
     since = parsed;
   }
 
-  const balls = await BallModel.find({
-    matchId,
-    seq: { $gt: since },
-  })
-    .sort({ seq: 1 })
-    .lean();
+  const limitRaw = req.query.limit;
+  let limit: number | null = null;
+  if (limitRaw !== undefined) {
+    const parsedLimit = Number(limitRaw);
+    if (!Number.isInteger(parsedLimit) || parsedLimit < 1 || parsedLimit > 500) {
+      res.status(400).json({ error: 'Invalid limit query parameter (1-500)' });
+      return;
+    }
+    limit = parsedLimit;
+  }
 
+  let balls;
+  if (limit !== null) {
+    const desc = await BallModel.find({
+      matchId,
+      seq: { $gt: since },
+    })
+      .sort({ seq: -1 })
+      .limit(limit)
+      .lean();
+    balls = desc.reverse();
+  } else {
+    balls = await BallModel.find({
+      matchId,
+      seq: { $gt: since },
+    })
+      .sort({ seq: 1 })
+      .lean();
+  }
+
+  res.setHeader('Cache-Control', 'no-store');
   res.json({ balls });
 });
 

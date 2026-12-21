@@ -2,7 +2,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app';
 import { env } from '../src/config/env';
-import { connectMongo, disconnectMongo } from '../src/db/connection';
+import { connectMongo, disconnectMongo, ensureBallIndexes } from '../src/db/connection';
 import {
   BallModel,
   CounterModel,
@@ -109,9 +109,13 @@ describe('Milestone A contract tests', () => {
     expect(adminAuth2.body.scoreboard.runs).toBe(10);
   });
 
-  it('GET /api/matches and GET /api/matches/:id/balls?since= return ordered balls', async () => {
+  it('GET /api/matches and GET /api/matches/:id/balls?since=&limit= return ordered balls with no-store and {matchId, seq} index', async () => {
+    const hasIndex = await ensureBallIndexes();
+    expect(hasIndex).toBe(true);
+
     const matchesRes = await request(app).get('/api/matches');
     expect(matchesRes.status).toBe(200);
+    expect(matchesRes.headers['cache-control']).toBe('no-store');
     expect(matchesRes.body.matches.length).toBeGreaterThanOrEqual(1);
     const demo = matchesRes.body.matches.find((m: { id: string }) => m.id === 'demo');
     expect(demo).toBeTruthy();
@@ -119,7 +123,13 @@ describe('Milestone A contract tests', () => {
 
     const ballsRes = await request(app).get('/api/matches/demo/balls?since=1');
     expect(ballsRes.status).toBe(200);
+    expect(ballsRes.headers['cache-control']).toBe('no-store');
     expect(ballsRes.body.balls).toHaveLength(1);
     expect(ballsRes.body.balls[0].seq).toBe(2);
+
+    const limitedRes = await request(app).get('/api/matches/demo/balls?since=0&limit=1');
+    expect(limitedRes.status).toBe(200);
+    expect(limitedRes.body.balls).toHaveLength(1);
+    expect(limitedRes.body.balls[0].seq).toBe(2);
   });
 });

@@ -72,8 +72,13 @@ export async function fetchMatches(): Promise<{ matches: MatchSummary[] }> {
   return requestJson('/api/matches');
 }
 
-export async function fetchBallsSince(matchId: string, since: number): Promise<{ balls: Ball[] }> {
-  return requestJson(`/api/matches/${encodeURIComponent(matchId)}/balls?since=${since}`);
+export async function fetchBallsSince(
+  matchId: string,
+  since: number,
+  limit?: number
+): Promise<{ balls: Ball[] }> {
+  const limitQuery = typeof limit === 'number' ? `&limit=${limit}` : '';
+  return requestJson(`/api/matches/${encodeURIComponent(matchId)}/balls?since=${since}${limitQuery}`);
 }
 
 export async function fetchLeaderboard(

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   extractNumbers,
+  heuristicRouteQuestion,
   isPromptInjection,
   validateNumbersInAnswer,
 } from '../src/services/askAgent';
@@ -40,5 +41,20 @@ describe('Milestone D numeric validator & injection guard unit tests', () => {
       true
     );
     expect(isPromptInjection('Who is the top scorer?')).toBe(false);
+  });
+
+  it('routes current bowler and batting questions accurately without false rr match', () => {
+    expect(heuristicRouteQuestion('who is currently bowling')).toEqual({
+      tool: 'last_n_balls',
+      args: { n: 1 },
+    });
+    expect(heuristicRouteQuestion('who is batting right now?')).toEqual({
+      tool: 'last_n_balls',
+      args: { n: 1 },
+    });
+    expect(heuristicRouteQuestion('what is the RR?')).toEqual({
+      tool: 'run_rate',
+      args: {},
+    });
   });
 });

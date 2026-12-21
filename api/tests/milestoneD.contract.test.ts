@@ -80,6 +80,18 @@ describe('Milestone D Ask-the-match contract tests', () => {
     expect(overRes.status).toBe(200);
     expect(overRes.body.answer).toContain('13 runs');
     expect(overRes.body.sources.label).toBe('based on balls #1-#6');
+
+    const bowlerRes = await request(app)
+      .post('/api/matches/demo/ask')
+      .send({ question: 'who is currently bowling' });
+    expect(bowlerRes.status).toBe(200);
+    expect(bowlerRes.body.toolUsed).toBe('last_n_balls');
+    expect(bowlerRes.body.answer).toContain('currently bowling');
+    expect(bowlerRes.body.sources).toEqual({
+      fromSeq: 7,
+      toSeq: 7,
+      label: 'based on ball #7',
+    });
   });
 
   it('falls back to templated answer if LLM invents an ungrounded number', async () => {

@@ -15,6 +15,7 @@ statusRouter.get('/status', async (_req, res) => {
     redisStatus = 'error';
   }
 
+  res.setHeader('Cache-Control', 'no-store');
   res.json({
     status: 'ok',
     uptimeSeconds: Math.round(process.uptime()),

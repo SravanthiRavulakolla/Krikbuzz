@@ -107,5 +107,6 @@ predictionsRouter.get('/:id/leaderboard', async (req, res) => {
   }
 
   const leaderboard = await getLeaderboard(matchId);
+  res.setHeader('Cache-Control', 'no-store');
   res.json({ leaderboard });
 });

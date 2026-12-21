@@ -1,3 +1,4 @@
+import compression from 'compression';
 import cors from 'cors';
 import express, { NextFunction, Request, Response } from 'express';
 import { env } from './config/env';
@@ -26,6 +27,7 @@ export function createApp() {
   });
 
   const app = express();
+  app.use(compression());
 
   const normalizeOrigin = (value: string) => value.trim().replace(/\/+$/, '');
   const allowedOrigins = env.CORS_ORIGIN.split(',')
