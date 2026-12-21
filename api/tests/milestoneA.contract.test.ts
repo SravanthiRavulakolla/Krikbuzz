@@ -1,0 +1,114 @@
+import request from 'supertest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createApp } from '../src/app';
+import { env } from '../src/config/env';
+import { connectMongo, disconnectMongo } from '../src/db/connection';
+import {
+  BallModel,
+  CounterModel,
+  MatchModel,
+  UserModel,
+} from '../src/db/models';
+import { closeRedis } from '../src/db/redis';
+import { ensureSeedData } from '../src/db/seed';
+
+const app = createApp();
+
+describe('Milestone A contract tests', () => {
+  let fanToken = '';
+  let adminToken = '';
+
+  beforeAll(async () => {
+    await connectMongo();
+    await Promise.all([
+      UserModel.deleteMany({}),
+      MatchModel.deleteMany({}),
+      BallModel.deleteMany({}),
+      CounterModel.deleteMany({}),
+    ]);
+    await ensureSeedData();
+  });
+
+  afterAll(async () => {
+    await closeRedis();
+    await disconnectMongo();
+  });
+
+  it('GET /api/health returns {"status":"ok"}', async () => {
+    const res = await request(app).get('/api/health');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ status: 'ok' });
+  });
+
+  it('POST /api/auth/signup ignores role in body and enforces fan role', async () => {
+    const res = await request(app).post('/api/auth/signup').send({
+      email: 'testfan@krikbuzz.live',
+      password: 'Password123!',
+      name: 'Test Fan',
+      role: 'admin', // Attempt privilege escalation
+    });
+
+    expect(res.status).toBe(201);
+    expect(res.body.token).toBeTruthy();
+    expect(res.body.user.role).toBe('fan');
+    expect(res.body.user.email).toBe('testfan@krikbuzz.live');
+    fanToken = res.body.token;
+  });
+
+  it('POST /api/auth/login logs in seeded admin and fan', async () => {
+    const adminRes = await request(app).post('/api/auth/login').send({
+      email: env.ADMIN_EMAIL,
+      password: env.ADMIN_PASSWORD,
+    });
+    expect(adminRes.status).toBe(200);
+    expect(adminRes.body.user.role).toBe('admin');
+    adminToken = adminRes.body.token;
+
+    const fanRes = await request(app).post('/api/auth/login').send({
+      email: 'testfan@krikbuzz.live',
+      password: 'Password123!',
+    });
+    expect(fanRes.status).toBe(200);
+    expect(fanRes.body.user.role).toBe('fan');
+  });
+
+  it('POST /api/matches/:id/simulate enforces 401 without token, 403 for fan, 200 for admin', async () => {
+    const noAuth = await request(app).post('/api/matches/demo/simulate').send({});
+    expect(noAuth.status).toBe(401);
+
+    const fanAuth = await request(app)
+      .post('/api/matches/demo/simulate')
+      .set('Authorization', `Bearer ${fanToken}`)
+      .send({});
+    expect(fanAuth.status).toBe(403);
+
+    const adminAuth1 = await request(app)
+      .post('/api/matches/demo/simulate')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ runsBat: 4, extraType: 'none', wicket: false });
+    expect(adminAuth1.status).toBe(200);
+    expect(adminAuth1.body.ball.seq).toBe(1);
+
+    const adminAuth2 = await request(app)
+      .post('/api/matches/demo/simulate')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ runsBat: 6, extraType: 'none', wicket: false });
+    expect(adminAuth2.status).toBe(200);
+    expect(adminAuth2.body.ball.seq).toBe(2);
+    expect(adminAuth2.body.scoreboard.runs).toBe(10);
+  });
+
+  it('GET /api/matches and GET /api/matches/:id/balls?since= return ordered balls', async () => {
+    const matchesRes = await request(app).get('/api/matches');
+    expect(matchesRes.status).toBe(200);
+    expect(matchesRes.body.matches.length).toBeGreaterThanOrEqual(1);
+    const demo = matchesRes.body.matches.find((m: { id: string }) => m.id === 'demo');
+    expect(demo).toBeTruthy();
+    expect(demo.scoreboard.runs).toBe(10);
+
+    const ballsRes = await request(app).get('/api/matches/demo/balls?since=1');
+    expect(ballsRes.status).toBe(200);
+    expect(ballsRes.body.balls).toHaveLength(1);
+    expect(ballsRes.body.balls[0].seq).toBe(2);
+  });
+});
