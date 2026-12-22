@@ -168,11 +168,50 @@ export function useMatchSocket(matchId: string) {
     // 2. Fetch REST data AND open WebSocket in parallel
     void loadInitial();
 
+    const teardownSocket = (ws: WebSocket | null) => {
+      if (!ws) return;
+      ws.onopen = null;
+      ws.onmessage = null;
+      ws.onclose = null;
+      ws.onerror = null;
+      if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+        try {
+          ws.close();
+        } catch {
+          // ignore close errors on dead interface
+        }
+      }
+    };
+
+    const scheduleReconnect = () => {
+      if (unmountedRef.current || reconnectTimerRef.current) return;
+      const exp = Math.min(10_000, 500 * Math.pow(2, attemptRef.current));
+      const jitter = Math.floor(Math.random() * 400);
+      attemptRef.current += 1;
+      reconnectTimerRef.current = setTimeout(() => {
+        reconnectTimerRef.current = null;
+        connect();
+      }, exp + jitter);
+    };
+
     const connect = () => {
       if (unmountedRef.current) return;
+      if (reconnectTimerRef.current) {
+        clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
+      }
+
       if (!navigator.onLine) {
+        teardownSocket(wsRef.current);
+        wsRef.current = null;
         setConnectionState('offline');
         return;
+      }
+
+      // Always detach & close any stale/closing socket before opening a new one
+      if (wsRef.current) {
+        teardownSocket(wsRef.current);
+        wsRef.current = null;
       }
 
       scheduleReconnectBanner();
@@ -183,10 +222,12 @@ export function useMatchSocket(matchId: string) {
       wsRef.current = ws;
 
       ws.onopen = () => {
+        if (wsRef.current !== ws) return;
         attemptRef.current = 0;
       };
 
       ws.onmessage = (evt) => {
+        if (wsRef.current !== ws) return;
         try {
           const msg = JSON.parse(evt.data as string) as Record<string, unknown>;
           if (msg.type === 'ready') {
@@ -279,45 +320,68 @@ export function useMatchSocket(matchId: string) {
       };
 
       ws.onclose = () => {
+        if (wsRef.current === ws) {
+          wsRef.current = null;
+        }
         if (unmountedRef.current) return;
         setConnectionState(navigator.onLine ? 'reconnecting' : 'offline');
         scheduleReconnectBanner();
-        const exp = Math.min(15_000, 500 * Math.pow(2, attemptRef.current));
-        const jitter = Math.floor(Math.random() * 500);
-        attemptRef.current += 1;
-        reconnectTimerRef.current = setTimeout(connect, exp + jitter);
+        scheduleReconnect();
       };
 
       ws.onerror = () => {
-        ws.close();
+        if (wsRef.current !== ws) return;
+        try {
+          ws.close();
+        } catch {
+          // ignore
+        }
       };
     };
 
     connect();
 
     const handleOnline = () => {
+      if (unmountedRef.current) return;
+      attemptRef.current = 0;
       setConnectionState('reconnecting');
       scheduleReconnectBanner();
-      if (wsRef.current) {
-        wsRef.current.close();
-      } else {
-        connect();
-      }
+      // Immediately open a fresh socket instead of calling .close() on a dead/CLOSED socket
+      connect();
+      // Also refresh leaderboard/chat/match metadata in case anything changed while offline
+      void loadInitial();
     };
     const handleOffline = () => {
+      if (unmountedRef.current) return;
+      if (reconnectTimerRef.current) {
+        clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
+      }
+      teardownSocket(wsRef.current);
+      wsRef.current = null;
       setConnectionState('offline');
+    };
+    const handleVisibility = () => {
+      if (unmountedRef.current || document.visibilityState !== 'visible') return;
+      if (navigator.onLine && (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN)) {
+        attemptRef.current = 0;
+        connect();
+      }
     };
 
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
+    document.addEventListener('visibilitychange', handleVisibility);
 
     return () => {
       unmountedRef.current = true;
       clearBannerTimer();
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
+      document.removeEventListener('visibilitychange', handleVisibility);
       if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
-      if (wsRef.current) wsRef.current.close();
+      teardownSocket(wsRef.current);
+      wsRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [matchId]);
