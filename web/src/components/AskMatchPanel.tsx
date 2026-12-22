@@ -9,6 +9,7 @@ interface Props {
 }
 
 const SAMPLE_QUESTIONS = [
+  'Who is currently bowling?',
   'Who is the top scorer?',
   'What is the current run rate?',
   'Who took the most wickets?',
@@ -93,7 +94,7 @@ export function AskMatchPanel({ matchId }: Props) {
       <div className="flex items-center justify-between gap-2">
         <div>
           <h2 className="text-sm font-bold text-white">Ask the Match</h2>
-          <p className="text-[11px] text-slate-400">
+          <p className="text-[11px] text-slate-300">
             Provable stats from Mongo aggregations — validated against numeric hallucination.
           </p>
         </div>
@@ -128,8 +129,8 @@ export function AskMatchPanel({ matchId }: Props) {
           type="text"
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
-          placeholder="Ask about scorers, run rate, overs…"
-          className="flex-1 rounded-xl border border-slate-700 bg-pitch-950 px-3 py-2.5 text-sm text-white placeholder:text-slate-500"
+          placeholder="Ask about score, bowler, over…"
+          className="flex-1 rounded-xl border border-slate-700 bg-pitch-950 px-3 py-2.5 text-sm text-white placeholder:text-slate-400"
         />
         {voiceSupported && (
           <button

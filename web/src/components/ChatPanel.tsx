@@ -55,12 +55,12 @@ export function ChatPanel({ matchId, messages, user, token, onOpenAuth }: Props)
     >
       <div className="flex items-center justify-between">
         <h2 className="text-sm font-bold text-white">Fan Chat</h2>
-        <span className="text-[11px] text-slate-400">AI moderated • 5 msg / 10s</span>
+        <span className="text-[11px] text-slate-300">AI moderated • 5 msg / 10s</span>
       </div>
 
       <div className="max-h-72 overflow-y-auto space-y-2 pr-1">
         {messages.length === 0 ? (
-          <p className="text-xs text-slate-400 py-6 text-center">
+          <p className="text-xs text-slate-300 py-6 text-center">
             No messages yet. Start cheering for your side!
           </p>
         ) : (
@@ -105,7 +105,7 @@ export function ChatPanel({ matchId, messages, user, token, onOpenAuth }: Props)
             maxLength={300}
             onChange={(e) => setText(e.target.value)}
             placeholder="Cheer on your team…"
-            className="flex-1 rounded-xl border border-slate-700 bg-pitch-950 px-3 py-2.5 text-sm text-white placeholder:text-slate-500"
+            className="flex-1 rounded-xl border border-slate-700 bg-pitch-950 px-3 py-2.5 text-sm text-white placeholder:text-slate-400"
           />
           <button
             type="submit"
