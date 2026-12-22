@@ -1,3 +1,4 @@
+import http from 'http';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app';
@@ -11,6 +12,7 @@ import {
 } from '../src/db/models';
 import { closeRedis } from '../src/db/redis';
 import { ensureSeedData } from '../src/db/seed';
+import { createFrontendProxyHandler } from '../src/services/frontendProxy';
 
 const app = createApp();
 
@@ -131,5 +133,68 @@ describe('Milestone A contract tests', () => {
     expect(limitedRes.status).toBe(200);
     expect(limitedRes.body.balls).toHaveLength(1);
     expect(limitedRes.body.balls[0].seq).toBe(2);
+  });
+
+  it('GET /api/matches/:id/balls?since=0 returns all balls with no 200-ball cap when limit is omitted', async () => {
+    const matchId = 'uncapped-test';
+    await MatchModel.create({
+      _id: matchId,
+      title: 'Uncapped Replay Test',
+      teamA: 'A',
+      teamB: 'B',
+      oversLimit: 50,
+      status: 'live',
+      currentInnings: 1,
+      loopNumber: 1,
+      lastSeq: 205,
+    });
+    const docs = Array.from({ length: 205 }, (_, i) => ({
+      matchId,
+      seq: i + 1,
+      loopNumber: 1,
+      innings: 1,
+      over: Math.floor(i / 6) + 1,
+      ballInOver: (i % 6) + 1,
+      legal: true,
+      runsBat: 1,
+      extras: 0,
+      extraType: 'none' as const,
+      wicket: false,
+      batter: 'A',
+      bowler: 'B',
+      nonStriker: 'C',
+    }));
+    await BallModel.insertMany(docs);
+
+    const res = await request(app).get(`/api/matches/${matchId}/balls?since=0`);
+    expect(res.status).toBe(200);
+    expect(res.body.balls).toHaveLength(205);
+    expect(res.body.balls[0].seq).toBe(1);
+    expect(res.body.balls[204].seq).toBe(205);
+
+    await BallModel.deleteMany({ matchId });
+    await MatchModel.deleteOne({ _id: matchId });
+  });
+
+  it('frontend proxy forwards non-API requests and prevents proxy loops', async () => {
+    const upstream = http.createServer((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end('<html><body>Mock Next.js UI</body></html>');
+    });
+    await new Promise<void>((r) => upstream.listen(0, r));
+    const addr = upstream.address();
+    const upstreamPort = typeof addr === 'object' && addr ? addr.port : 0;
+
+    const proxyApp = (await import('express')).default();
+    proxyApp.get(/^(?!\/api(?:\/|$)|\/ws(?:\/|$)).*/, createFrontendProxyHandler(`http://127.0.0.1:${upstreamPort}`));
+
+    const okRes = await request(proxyApp).get('/');
+    expect(okRes.status).toBe(200);
+    expect(okRes.text).toContain('Mock Next.js UI');
+
+    const loopRes = await request(proxyApp).get('/').set('x-krikbuzz-proxy', '1');
+    expect(loopRes.status).toBe(508);
+
+    await new Promise<void>((r) => upstream.close(() => r()));
   });
 });

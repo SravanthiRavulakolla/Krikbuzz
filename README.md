@@ -130,6 +130,12 @@ PORT=4002 SIMULATOR_ENABLED=true npm --prefix api run dev
    - `NEXT_PUBLIC_WS_URL=wss://<your-api>.onrender.com`
 4. Deploy. After Vercel assigns the production domain, confirm it is listed in Render's `CORS_ORIGIN` (and redeploy Render if updated).
 
+### 3. Single-Origin Live Link (Recommended for Automated Tests)
+Because Vercel serverless cannot proxy WebSocket upgrades (`/ws`), the **Render URL** (`https://krikbuzz-api-j1n8.onrender.com`) acts as the **single-origin live link**:
+- All `/api/*` REST endpoints and `WS /ws` upgrades are served directly by Express + `wsHub` on Render.
+- When `FRONTEND_URL` is set (configured in `render.yaml` to `https://krikbuzz-six.vercel.app`), Render reverse-proxies all non-`/api`, non-`/ws` `GET`/`HEAD` requests (`/`, `/status`, `/_next/*`, `/sw.js`, `/manifest.json`, `/icon.svg`) from the Vercel deployment — keeping zero extra RAM overhead on Render's free tier.
+- `web/next.config.ts` also rewrites `/api/:path*` to `NEXT_PUBLIC_API_URL` so REST calls work directly on the Vercel URL too.
+
 ---
 
 ## API & WebSocket Contract

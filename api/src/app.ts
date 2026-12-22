@@ -14,6 +14,7 @@ import { commentaryQueue } from './services/commentary';
 import { generateInningsSummary } from './services/inningsSummary';
 import { scoreOverPredictions } from './services/predictions';
 import { sendWicketPushNotification } from './services/push';
+import { createFrontendProxyHandler } from './services/frontendProxy';
 import { setSimulatorHooks } from './services/simulator';
 
 export function createApp() {
@@ -71,6 +72,24 @@ export function createApp() {
   app.use('/api/matches', predictionsRouter);
   app.use('/api/matches', chatRouter);
   app.use('/api/matches', askRouter);
+
+  // Single-origin support: when FRONTEND_URL is set (e.g. Render serving Vercel UI),
+  // proxy all non-/api, non-/ws GET/HEAD requests to the Next.js frontend.
+  const frontendUrl = env.FRONTEND_URL.trim().replace(/\/+$/, '');
+  if (frontendUrl) {
+    const proxyHandler = createFrontendProxyHandler(frontendUrl);
+    app.get(/^(?!\/api(?:\/|$)|\/ws(?:\/|$)).*/, proxyHandler);
+    app.head(/^(?!\/api(?:\/|$)|\/ws(?:\/|$)).*/, proxyHandler);
+  } else {
+    app.get('/', (_req, res) => {
+      res.json({
+        service: 'krikbuzz-api',
+        health: '/api/health',
+        status: '/api/status',
+        ws: '/ws',
+      });
+    });
+  }
 
   // Global error handler
   app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {

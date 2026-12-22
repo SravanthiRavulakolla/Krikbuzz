@@ -40,6 +40,8 @@ services:
         value: "2500"
       - key: CORS_ORIGIN
         sync: false
+      - key: FRONTEND_URL
+        value: https://krikbuzz-six.vercel.app
       - key: VAPID_PUBLIC_KEY
         sync: false
       - key: VAPID_PRIVATE_KEY
