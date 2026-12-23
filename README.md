@@ -69,6 +69,8 @@ Each API instance subscribes to Redis `match:<matchId>` channels and publishes l
 
 Q&A routes a question to one of seven fixed tools. Tools compute data from Mongo queries/aggregations; the LLM formats a response, and its numbers are checked against tool output before use. If the LLM router errors, heuristics are used; if formatting fails or numbers do not validate, a deterministic tool summary is returned. Commentary is generated asynchronously from one ball and falls back to a deterministic template on provider errors or empty text.
 
+For the component responsibilities, data model, API surface, and trade-offs, see [ARCHITECTURE.md](ARCHITECTURE.md).
+
 ---
 
 ## API and WebSocket contract
