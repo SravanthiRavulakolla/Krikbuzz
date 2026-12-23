@@ -116,6 +116,9 @@ describe('Milestone F: G1 two-instance Redis pub/sub, G2 innings summary & Web P
       ws.on('error', reject);
     });
 
+    const channels = await pubA.pubsub('CHANNELS', 'test:match:demo');
+    expect(channels).toContain('test:match:demo');
+
     await simulateSingleBall('demo', { runsBat: 6 });
 
     const start = Date.now();

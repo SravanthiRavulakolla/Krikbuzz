@@ -57,6 +57,7 @@ export const env = {
   // Isolate test database automatically so test runs never overwrite live/dev data
   EFFECTIVE_DB_NAME:
     raw.NODE_ENV === 'test' ? `${raw.MONGODB_DB_NAME}_test` : raw.MONGODB_DB_NAME,
+  REDIS_KEY_PREFIX: raw.NODE_ENV === 'test' ? 'test:' : '',
   EFFECTIVE_SIMULATOR_ENABLED:
     raw.NODE_ENV === 'test' ? false : raw.SIMULATOR_ENABLED,
   EFFECTIVE_LLM_PROVIDER:

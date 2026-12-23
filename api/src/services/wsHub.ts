@@ -3,7 +3,7 @@ import { URL } from 'url';
 import Redis from 'ioredis';
 import WebSocket, { WebSocketServer } from 'ws';
 import { BallModel, MatchModel } from '../db/models';
-import { getRedis, getRedisSubscriber } from '../db/redis';
+import { getRedis, getRedisSubscriber, redisKey } from '../db/redis';
 import { MatchEvent, registerMatchEventHandler } from './eventBus';
 import { computeScoreboard } from './scoreboard';
 
@@ -16,7 +16,7 @@ interface ClientSession {
   isAlive: boolean;
 }
 
-const CHANNEL_PREFIX = 'match:';
+const CHANNEL_PREFIX = redisKey('match:');
 
 export class WsHub {
   private wss: WebSocketServer | null = null;

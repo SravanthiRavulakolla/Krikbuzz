@@ -1,4 +1,4 @@
-import { getRedis } from '../db/redis';
+import { getRedis, redisKey } from '../db/redis';
 
 export function evaluateSlidingWindow(
   timestamps: number[],
@@ -23,7 +23,8 @@ export async function checkSlidingWindowLimit(params: {
   windowMs: number;
   nowMs?: number;
 }): Promise<{ allowed: boolean; remaining: number }> {
-  const { key, limit, windowMs, nowMs = Date.now() } = params;
+  const { limit, windowMs, nowMs = Date.now() } = params;
+  const key = redisKey(params.key);
 
   try {
     const redis = getRedis();

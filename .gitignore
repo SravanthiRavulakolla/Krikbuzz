@@ -15,8 +15,12 @@ dist/
 **/.next/
 out/
 coverage/
+redis-binaries/
 *.tsbuildinfo
 **/*.tsbuildinfo
+
+# Visual Studio
+.vs/
 
 # Logs & OS
 *.log

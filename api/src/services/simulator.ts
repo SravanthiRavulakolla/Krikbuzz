@@ -8,7 +8,7 @@ import {
   PredictionModel,
   nextMatchSeq,
 } from '../db/models';
-import { getRedis } from '../db/redis';
+import { getRedis, redisKey } from '../db/redis';
 import { publishMatchEvent } from './eventBus';
 import { computeScoreboard } from './scoreboard';
 
@@ -313,7 +313,7 @@ class DemoSimulatorRunner {
   private lockUnavailableLogged = false;
 
   private async acquireOrRenewLock(): Promise<boolean> {
-    const lockKey = 'sim:lock:demo';
+    const lockKey = redisKey('sim:lock:demo');
     const ttlMs = Math.max(8000, env.SIMULATOR_INTERVAL_MS * 3);
     try {
       const redis = getRedis();

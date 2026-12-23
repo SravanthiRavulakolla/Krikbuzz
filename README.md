@@ -1,187 +1,176 @@
-# Krikbuzz Live — Trust-First Real-Time Cricket Match Centre
+# Krikbuzz Live
 
-> **"The only match centre where every number is provable, every reconnect is lossless, and the AI can't lie."**
+A cricket match centre that streams sequenced deliveries, replays missed events on reconnect, and grounds match Q&A in stored ball data.
 
-Krikbuzz Live is a mobile-first, real-time cricket match centre built for high-concurrency match viewing. Every delivery updates fans over WebSockets in under a second, reconnecting clients recover every missed ball in exact sequence order with zero duplicates, and all AI commentary and Q&A are strictly grounded in persisted match data.
+## Live links
+
+- Web: [krikbuzz-six.vercel.app](https://krikbuzz-six.vercel.app/)
+- API health: [Render `/api/health`](https://krikbuzz-api-j1n8.onrender.com/api/health)
+- Live status page: [web `/status`](https://krikbuzz-six.vercel.app/status)
+- API status JSON: [Render `/api/status`](https://krikbuzz-api-j1n8.onrender.com/api/status)
+
+The web app is hosted on Vercel; API routes are hosted on Render. The API status JSON is under `/api/status`.
 
 ---
+
+## Demo access and 60-second tour
+
+No demo credentials need to be shared. On the home page choose **Demo Login** to receive a fan account token. It is not an admin account.
+
+1. **Home / hero:** inspect the score, over, CRR/RRR, batter and bowler rows, recent delivery dots, momentum formula, and `Live · seq · ms` indicator. Initial data is server-rendered when the API responds.
+2. **Feed:** view ordered deliveries, per-ball commentary, and any innings summary.
+3. **Score:** compare the batting and bowling tables computed from ball records.
+4. **Predict:** submit a bucket for the next unstarted over; the server locks the pick after that over begins. Scoring appears after the over completes.
+5. **Chat:** send a normal message as the demo fan; the API applies rate limiting and moderation.
+6. **Ask AI:** choose “Who is currently bowling?” or “Who is the top scorer?” and inspect the tool name and source-sequence chip.
+7. **Status:** open `/status` to see API status, Redis state, simulator status, sequence, and WebSocket metrics.
+
+## Feature checklist and implementation proof
+
+| Brief item | Status / proof |
+|---|---|
+| Fan/admin auth | Implemented. Signup always creates a fan; admin seeded from environment. [auth routes](api/src/routes/auth.ts), [seed](api/src/db/seed.ts), [middleware](api/src/middleware/auth.ts) |
+| Sequenced feed | Atomic Mongo counter increment and unique `{matchId, seq}` index. Demo simulator uses a Redis lock when Redis is ready. [models](api/src/db/models.ts), [simulator](api/src/services/simulator.ts) |
+| Replay and dedupe | WS buffers events during database replay and deduplicates by sequence. `since > 0` replays every later stored ball; `since=0` sends at most the latest 200. [hub](api/src/services/wsHub.ts) |
+| Predictions / leaderboard | Per-over buckets, server lock, unique user/match/innings/over constraint, idempotent `10/3/0` scoring, WS leaderboard updates. [routes](api/src/routes/predictions.ts), [scoring](api/src/services/predictions.ts) |
+| Moderated chat | Authenticated posting; five messages per user per match per 10 seconds; regex checks plus an LLM classifier with a 2-second timeout and fail-open behavior. [route](api/src/routes/chat.ts), [moderation](api/src/services/moderation.ts) |
+| Grounded Q&A | Seven fixed tools, Mongo queries/aggregations, prompt-injection guard, numeric check and templated fallback, source sequence range. [ask agent](api/src/services/askAgent.ts) |
+| Commentary / summary | Async per-ball commentary with a template fallback; innings summary uses computed stats and validates generated numbers. Commentary itself has no numeric-output validator. [commentary](api/src/services/commentary.ts), [summary](api/src/services/inningsSummary.ts) |
+| Mobile-first client | SSR initial data, scorecard, feed, predictions, chat, Ask AI, reconnect handling, local snapshot, PWA service worker, push controls, and voice input where supported. [home](web/src/app/page.tsx), [client](web/src/components/MatchCentreClient.tsx), [socket hook](web/src/lib/useMatchSocket.ts) |
+| Status | Server-rendered `/status` page polls public `/api/status`; API reports Redis, simulator, sequence, WS counts and fan-out samples. [status page](web/src/app/status/page.tsx), [route](api/src/routes/status.ts) |
 
 ## Architecture
 
+The API is TypeScript, Express, `ws`, Mongoose, ioredis, Zod, and compression. The web app uses Next.js 15, React 19, TypeScript, and Tailwind CSS. Versions and the Node.js 20 engine are declared in [`api/package.json`](api/package.json) and [`web/package.json`](web/package.json).
+
 ```mermaid
 flowchart LR
-  Sim["Demo Simulator / Admin /simulate<br/>(Redis Leader Lock sim:lock:demo)"] -->|"Atomic Counter $inc seq"| Mongo[("MongoDB Atlas<br/>balls, matches, counters,<br/>predictions, chat")]
-  Sim -->|"Publish match:demo"| Redis[("Upstash Redis<br/>Pub/Sub + Sliding Window")]
-  Sim -.->|"Async Queue (non-blocking)"| Comm["Commentary Worker<br/>Gemini -> Groq -> Template"]
-  Comm -->|"type: commentary"| Redis
-
-  Redis -->|"Fan-out"| API1["API Instance 1<br/>Express + wsHub"]
-  Redis -->|"Fan-out"| API2["API Instance 2<br/>Express + wsHub"]
-
-  API1 <-->|"WS /ws?matchId&since<br/>REST /api/*"| Web["Next.js Mobile-First PWA<br/>Scoreboard, Feed, Predict, Chat, Ask AI"]
-  API2 <-->|"WS /ws?matchId&since"| Web
-
-  Web -->|"POST /ask"| Ask["Ask-the-Match Agent<br/>Mongo Aggregations + Numeric Validator"]
-  Ask --> Mongo
+  Browser[Next.js web / PWA] -->|SSR + REST| API[Express API]
+  Browser <-->|WS /ws| Hub[WebSocket hub]
+  API --> Mongo[(MongoDB)]
+  Sim[Demo simulator] -->|Atomic seq + ball| Mongo
+  Sim -->|match events| Bus[Redis Pub/Sub]
+  Bus --> Hub
+  Hub -->|cross-instance fan-out| Hub2[Other API instance]
+  Sim --> Queue[Async commentary queue]
+  Queue --> LLM[Gemini / Groq / mock]
+  LLM -->|text or template fallback| Mongo
+  LLM -->|commentary event| Bus
+  API --> Router[Ask Q&A tool router]
+  Router -->|fixed tools| Mongo
+  Router -->|numeric validation + source range| Browser
 ```
 
-### Stack
-- **`/api`**: Node 20, TypeScript (strict), Express, `ws`, Mongoose (MongoDB Atlas), `ioredis` (Upstash TLS / local Redis), `zod`, `bcrypt`, `jsonwebtoken`, `web-push`, `vitest` + `supertest`.
-- **`/web`**: Next.js 15 App Router, React 19, TypeScript, Tailwind CSS, PWA Service Worker (`sw.js`) + offline scorecard cache + Web Push + Web Speech API.
-- **`/scripts`**: `load-test.ts` (50 concurrent WebSocket clients + forced reconnect gap test).
-- **Deploy**: API on **Render** (`render.yaml`, Node free tier from `/api`), Frontend on **Vercel** (Next.js from `/web`).
+Each ball obtains a monotonic `seq` using Mongo `findOneAndUpdate` with `$inc`; the `{matchId, seq}` unique index prevents duplicate sequence records. The WS hub subscribes and buffers before replaying Mongo balls, then flushes buffered events while skipping any `seq` already sent and sends `ready`. Reconnect replay for a positive `since` is unbounded; a cold connection with `since=0` is capped at 200 balls.
+
+Each API instance subscribes to Redis `match:<matchId>` channels and publishes local events there for cross-instance fan-out. The demo simulator renews `sim:lock:demo` with a TTL. If Redis is unavailable, the code falls back to local delivery and local limits; each process can consider itself simulator leader, so single-leader and cross-instance behavior are not guaranteed during an outage.
+
+Q&A routes a question to one of seven fixed tools. Tools compute data from Mongo queries/aggregations; the LLM formats a response, and its numbers are checked against tool output before use. If the LLM router errors, heuristics are used; if formatting fails or numbers do not validate, a deterministic tool summary is returned. Commentary is generated asynchronously from one ball and falls back to a deterministic template on provider errors or empty text.
 
 ---
 
-## How the Core Guarantees Work
+## API and WebSocket contract
 
-### 1. How a Reconnecting Fan Gets Missed Balls (Lossless Replay)
-When a client connects or reconnects to `WS /ws?matchId=<id>&since=<seq>`:
-1. **Subscribe & Buffer**: The server registers the WebSocket in `buffering` mode on the match room and ensures the instance is subscribed to Redis channel `match:<id>`. Any live balls arriving from Redis during replay are queued in an in-memory buffer for that socket.
-2. **DB Replay**: The server queries MongoDB `balls.find({ matchId, seq: { $gt: since } }).sort({ seq: 1 })` and streams every missed delivery in ascending `seq` order.
-3. **Flush & Deduplicate**: The server drains the live buffer, skipping any ball with `seq <= lastSentSeq` so concurrent DB/Redis transitions never duplicate or reorder balls, then sends `{"type":"ready","lastSeq":...}` and transitions the socket to `live` mode.
-4. **Client Resilience**: The Next.js hook (`useMatchSocket.ts`) reconnects with exponential backoff + random jitter, tracks `seenSeqs` locally, and shows a *"Reconnecting… catching up from ball #N"* banner until `ready` arrives.
+All HTTP routes are under `/api`. Validation errors generally return `400`; unknown matches return `404`. Authenticated routes return `401` without valid credentials; admin-only routes return `403` for a fan.
 
-### 2. How the AI Is Stopped From Inventing Stats (Grounded AI)
-- **Zero LLM Arithmetic**: Every statistic (runs, wickets, legal overs, run rate, partnerships, top scorers, bowling figures) is computed in pure TypeScript (`scoreboard.ts`) or MongoDB aggregation pipelines (`askAgent.ts`).
-- **Fixed Tool Registry**: `POST /api/matches/:id/ask` routes questions over 7 fixed tools (`top_scorer`, `wickets_by_bowler`, `run_rate`, `over_runs`, `partnership`, `last_n_balls`, `match_summary`). Off-topic questions and prompt-injection attempts return `"I don't have that in this match's data."`.
-- **Numeric Validator + Templated Fallback**: Before returning an LLM-phrased answer, `validateNumbersInAnswer()` extracts every integer and decimal in the text and verifies it exists in the Mongo tool output. If any ungrounded number appears, the LLM text is discarded and a deterministic templated answer from the tool output is returned.
-- **Source Chips**: Every grounded answer returns `"sources": { "fromSeq": X, "toSeq": Y, "label": "based on balls #X-#Y" }`.
-- **Non-Blocking Commentary (M6a)**: Balls are persisted and broadcast immediately with `commentary: null`. An async background queue generates one line from that ball's data only (with deterministic template fallback) and pushes `{"type":"commentary","seq":N,"text":"..."}`.
+| Method and path | Auth | Success and notable errors |
+|---|---|---|
+| `GET /api/health` | Public | `200` `{ "status": "ok" }` |
+| `GET /api/status` | Public | `200` status, Redis, simulator, `lastSeq`, WS count and p50/p95 fan-out sample metrics |
+| `POST /api/auth/signup` `{email,password,name}` | Public | `201` `{token,user}`; always `fan`; `400` invalid input, `409` duplicate email |
+| `POST /api/auth/login` `{email,password}` | Public | `200` `{token,user}`; `400` invalid input, `401` invalid credentials, `429` rate limit |
+| `POST /api/auth/demo` | Public | `200` fan `{token,user}` |
+| `GET /api/matches` | Public | `200` matches with computed scoreboard |
+| `GET /api/matches/:id/balls?since=&limit=` | Public | `200` ordered balls after `since`; optional limit 1–500; `400` invalid query, `404` match |
+| `GET /api/matches/:id/summary` | Public | `200` latest summary or `null` |
+| `POST /api/matches/:id/predictions` `{innings,over,bucket}` | Fan/admin | `201`; `400` invalid input, `401`, `404`, `409` locked over or duplicate |
+| `GET /api/matches/:id/predictions/me` | Fan/admin | `200` current-loop predictions; `401`, `404` |
+| `GET /api/matches/:id/leaderboard` | Public | `200` leaderboard; `404` unknown match |
+| `GET /api/matches/:id/chat` | Public | `200` latest 50 messages |
+| `POST /api/matches/:id/chat` `{text}` | Fan/admin | `201`; `400`, `401`, `404`, `422` moderation, `429` rate limit |
+| `POST /api/matches/:id/ask` `{question}` | Public | `200` `{answer,sources,toolUsed,validated}`; `400`, `404` |
+| `POST /api/matches/:id/simulate` | Admin | `200` simulated ball; `400`, `401`, `403`, `404` |
+| `GET /api/push/vapid-public-key`, `POST/DELETE /api/push/subscribe` | Public | VAPID state or subscription result; invalid subscription `400` |
 
-### 3. What Breaks First at 100,000 Fans & Mitigations
-1. **Single-Process WebSocket Connections & Fan-out Bandwidth**:
-   - *Bottleneck*: A single Node process hits file-descriptor, event-loop, and socket-write limits around tens of thousands of concurrent sockets.
-   - *Mitigation*: Horizontally shard stateless WebSocket gateways behind a Layer-4/7 load balancer connected via Redis/NATS Pub/Sub, serialize each broadcast frame **once** per room, and batch high-frequency updates.
-2. **Reconnect Storms Hitting MongoDB**:
-   - *Bottleneck*: If 100k mobile clients drop simultaneously on a flaky cell tower and reconnect at the exact same millisecond, `balls.find({ seq: { $gt: since } })` floods MongoDB.
-   - *Mitigation*: Client-side exponential backoff with full jitter, serving recent replay windows (`last 200 balls`) from a **Redis ring buffer** instead of MongoDB, and routing `GET /api/matches/:id/balls?since=` through **CDN-cached immutable seq pages**.
-3. **LLM Cost / Latency Under Load**:
-   - *Bottleneck*: Generating commentary per fan or unbounded `/ask` bursts would exhaust API quotas.
-   - *Mitigation*: Commentary is generated **once per ball** in a central background queue and fanned out to all 100k fans; `/ask` responses for identical questions at the same `lastSeq` are cached in Redis.
-4. **Chat Write Amplification**:
-   - *Bottleneck*: Broadcasting every chat message from 100k fans to 100k sockets creates $O(N^2)$ traffic.
-   - *Mitigation*: Partition chat into sharded fan rooms (~500 fans/room) and sample/rate-limit broadcasts per room.
+WS connects to `/ws?matchId=<id>&since=<seq>`; `matchId` defaults to `demo`, `since` to `0`. It sends `ready` with `{matchId,lastSeq}` after replay. Events include `ball` (`seq`, `ball`, and on live events scoreboard/match data), `commentary` (`seq`,`text`), `chat` (`message`), `leaderboard` (`leaderboard`), and `innings_summary` (`summaryText`,`highlights`). Replay balls include `replayed: true`. Invalid `since` or unknown match closes with code `1008`; replay failure closes with `1011`. The server sends heartbeat pings every 25 seconds.
 
 ---
 
-## Setup & Running Locally
+## Tests and measurements
 
-### 1. Environment Variables
-Copy `.env.example` to `.env` and fill in your MongoDB Atlas URI, Redis URL (Upstash `rediss://` or local `redis://localhost:6379`), a 64-byte hex `JWT_SECRET`, admin credentials, and Gemini/Groq keys:
+API tests start disposable loopback Redis and refuse remote MongoDB targets unless `ALLOW_REMOTE_TEST=1` is explicitly set. The test runner appends `_test` to the configured MongoDB database name. With Atlas, opt in only when you intend to use that isolated test database:
 
-```bash
-cp .env.example .env
-node -e "console.log(require('crypto').randomBytes(64).toString('hex'))"
+```powershell
+$env:ALLOW_REMOTE_TEST='1'
+npm --prefix api test
 ```
 
-Optional local Redis via Docker:
-```bash
-docker compose up -d
+All Redis keys and Pub/Sub channels are prefixed with `test:` in test mode. The commentary WebSocket contract waits for `ready` before simulating a ball and asserts against the returned sequence. Previously, a live event on the shared `match:demo` channel could advance the test connection's dedupe cursor beyond the test ball's sequence.
+
+**Measured 23 December 2026:** API suite `9/9` files and `38/38` tests passed in `59.93s`. It used Atlas database `krikbuzz_test` and disposable loopback Redis. The 50-client load test delivered `250/250` frames with `0` missing; latency was min `4 ms`, p50 `11 ms`, p95 `17 ms`, max `18 ms`. Forced reconnect replayed seqs `12–15` contiguously. The exact output and run command are in [`docs/load-test-2026-12-23.txt`](docs/load-test-2026-12-23.txt).
+
+To repeat the load test, use the same explicit Atlas test-database opt-in. The runner starts the API with the simulator disabled, uses disposable local Redis, shuts down both processes, and saves the output under `docs/load-test-<date>.txt`:
+
+```powershell
+$env:ALLOW_REMOTE_TEST='1'
+npm --prefix api run load-test
 ```
 
-### 2. Install & Run API + Web
-```bash
-# Terminal 1 — API + Simulator + WS Hub (http://localhost:4000)
-cd api
-npm install
-npm run dev
+---
 
-# Terminal 2 — Mobile-first Next.js Web UI (http://localhost:3000)
-cd web
-npm install
-npm run dev
-```
+## AI use
 
-### 3. Running 2 API Instances (G1 Scaling Demo)
-Both instances share MongoDB Atlas + Redis Pub/Sub (`match:demo`), while `sim:lock:demo` in Redis guarantees only one instance runs the ball simulator:
-```bash
+I asked AI to help draft and refine API routes, WebSocket replay, the match UI, prediction and chat flows, and grounded Q&A. I made the product and architecture decisions, then checked authorization, replay ordering, and Q&A numeric fallbacks against the code and tests. I verified the full API suite at 38/38 and the isolated 50-client load test at 250/250 frames. AI-assisted work did not catch the reconnect, Q&A routing, first-render, Vercel environment, and OneDrive build issues listed below; I found and fixed them through manual testing and deployment troubleshooting.
+
+## What broke and how I fixed it
+
+- After Wi-Fi returned, a stale closed socket left the page stuck reconnecting. I added socket teardown, capped jittered backoff, and reconnect triggers on network/visibility recovery (`b9719f2`).
+- “Who is currently bowling?” was routed to the wrong Q&A tool because of the `rr` match. I corrected the word-boundary routing and checked the question in contract tests (`51d906c`).
+- The first screen was empty while waiting for the socket. I added server-rendered initial match data and cache-backed loading (`9442f70`).
+- My first Vercel deployment showed Offline / seq #0 because the public API/WS environment settings and CORS origin were wrong; I corrected the deployment settings.
+- Builds in OneDrive failed with `.next` ENOENT and `.git/index.lock` errors; I cleared the generated build output and moved the project out of OneDrive.
+
+## Failure handling
+
+- **LLM unavailable:** commentary uses a template; Q&A uses heuristic routing on router errors and a deterministic tool summary when answer formatting fails or numeric validation rejects output. Summary generation uses computed fallback content.
+- **Chat moderation unavailable:** keyword rules still run, then an LLM classifier has a 2-second timeout; LLM errors/timeouts fail open. This means moderation is less complete during provider outages.
+- **Unanswerable Q&A:** prompt-injection patterns, unsupported questions, or missing tool data return “I don't have that in this match's data.” Numeric validation checks numbers, not every factual assertion.
+- **Redis unavailable:** local fan-out and in-memory rate-limit fallbacks continue on an individual process; cross-instance delivery/limits and simulator single-leader behavior are not assured. `/api/status` reports Redis state.
+- **Render free tier:** `render.yaml` selects the free plan. A host cold start can delay the first request; no cold-start timing was measured here.
+
+## Known limitations and next steps
+
+- A WS client connecting with `since=0` gets at most the latest 200 balls; later reconnects with a positive sequence replay all later balls from Mongo. Add a Redis replay ring buffer with a database fallback.
+- WS sends do not implement per-client backpressure or a slow-client resync policy. Add bounded queues, disconnect/resync behavior, and reconnect admission limits.
+- The 50-client script is a small local load test, not evidence for 100,000 fans. A 100k-fan plan needs capacity tests, sharded WS gateways, explicit capacity targets, and measured Redis/Mongo scaling.
+- Redis failure can cause multiple simulator processes to run independently.
+
+---
+
+## Run locally
+
+Requirements: Node.js/npm, a MongoDB database, and Redis. Copy `.env.example` to `.env` at the repository root; the API loads that file. `NEXT_PUBLIC_API_URL` and `NEXT_PUBLIC_WS_URL` default to the local API URLs in code. For different web values, provide them to the Next.js process/build environment.
+
+```powershell
+Copy-Item .env.example .env
+npm ci --prefix api
+npm ci --prefix web
 # Terminal 1
-PORT=4001 npm --prefix api run dev
-
+npm --prefix api run dev
 # Terminal 2
-PORT=4002 SIMULATOR_ENABLED=true npm --prefix api run dev
+npm --prefix web run dev
+# Test and build
+npm --prefix api test
+npm --prefix api run build
+npm --prefix web run build
 ```
+
+The API test runner starts a disposable loopback Redis instance, and the configured MongoDB database name gets a `_test` suffix. Never point tests or the load script at production data.
+
+Environment variables are listed in [`.env.example`](.env.example): database/Redis URLs, API port and CORS, JWT and seeded account settings, LLM provider/keys, simulator interval, VAPID push keys, and the web API/WS URLs. Replace all placeholder credentials with private values; never commit them.
 
 ---
 
-## Deployment (Render API + Vercel Web)
+## Repository checks
 
-### 1. API & WebSocket Hub on Render (`/api`)
-[render.yaml](render.yaml) defines **only** the `krikbuzz-api` Node web service (free plan, `rootDir: api`, health check `/api/health`).
-
-1. In Render, click **New → Blueprint** and connect this GitHub repository.
-2. Render creates `krikbuzz-api` with `buildCommand: npm ci --include=dev && npm run build` and `startCommand: npm start`.
-3. Set the required environment variables (marked `sync: false`):
-   - `MONGODB_URI` — MongoDB Atlas connection string
-   - `REDIS_URL` — Upstash Redis TLS URL (`rediss://...`)
-   - `ADMIN_EMAIL` & `ADMIN_PASSWORD` — seeded admin account
-   - `DEMO_FAN_PASSWORD` — password for the demo fan account
-   - `GEMINI_API_KEY` (and optional `GROQ_API_KEY`)
-   - `CORS_ORIGIN` — your Vercel frontend URL(s), comma-separated (e.g. `https://krikbuzz.vercel.app` or `https://krikbuzz.vercel.app,http://localhost:3000`; trailing slashes are ignored and wildcard subdomains like `https://*.vercel.app` are supported)
-   - `VAPID_PUBLIC_KEY` & `VAPID_PRIVATE_KEY` — Web Push keys for wicket alerts
-4. Keep the free-tier service awake by pinging `https://<your-api>.onrender.com/api/health` every 10 minutes with a cron/uptime monitor.
-
-### 2. Frontend on Vercel (`/web`)
-1. In Vercel, import the same GitHub repository and set **Root Directory** to `web`.
-2. Framework preset: **Next.js** (default build command `next build`).
-3. Add Environment Variables:
-   - `NEXT_PUBLIC_API_URL=https://<your-api>.onrender.com`
-   - `NEXT_PUBLIC_WS_URL=wss://<your-api>.onrender.com`
-4. Deploy. After Vercel assigns the production domain, confirm it is listed in Render's `CORS_ORIGIN` (and redeploy Render if updated).
-
-### 3. Single-Origin Live Link (Recommended for Automated Tests)
-Because Vercel serverless cannot proxy WebSocket upgrades (`/ws`), the **Render URL** (`https://krikbuzz-api-j1n8.onrender.com`) acts as the **single-origin live link**:
-- All `/api/*` REST endpoints and `WS /ws` upgrades are served directly by Express + `wsHub` on Render.
-- When `FRONTEND_URL` is set (configured in `render.yaml` to `https://krikbuzz-six.vercel.app`), Render reverse-proxies all non-`/api`, non-`/ws` `GET`/`HEAD` requests (`/`, `/status`, `/_next/*`, `/sw.js`, `/manifest.json`, `/icon.svg`) from the Vercel deployment — keeping zero extra RAM overhead on Render's free tier.
-- `web/next.config.ts` also rewrites `/api/:path*` to `NEXT_PUBLIC_API_URL` so REST calls work directly on the Vercel URL too.
-
----
-
-## API & WebSocket Contract
-
-| Method / Proto | Path | Auth | Description |
-|---|---|---|---|
-| `GET` | `/api/health` | Public | Returns `{"status":"ok"}` |
-| `GET` | `/api/status` | Public | Live WS count, p50/p95 latency, `lastSeq`, simulator state |
-| `POST` | `/api/auth/signup` | Public | `{email, password, name}` → `{token, user}` (always role `fan`) |
-| `POST` | `/api/auth/login` | Public | `{email, password}` → `{token, user}` (rate-limited) |
-| `POST` | `/api/auth/demo` | Public | One-click demo fan token for judges |
-| `GET` | `/api/matches` | Public | Match list with computed live scoreboard |
-| `GET` | `/api/matches/:id/balls?since=<seq>` | Public | Ordered balls with `seq > since` |
-| `WS` | `/ws?matchId=<id>&since=<seq>` | Public | Lossless replay + live `"type":"ball"` (`seq`), `"commentary"`, `"chat"`, `"leaderboard"`, `"innings_summary"` |
-| `POST` | `/api/matches/:id/predictions` | Bearer | `{innings, over, bucket}` (`0-5` \| `6-10` \| `11+`), locks when over starts, `409` on duplicate |
-| `GET` | `/api/matches/:id/leaderboard` | Public | Live ranked prediction scores (`10` exact / `3` adjacent) |
-| `GET` / `POST` | `/api/matches/:id/chat` | Bearer (`POST`) | `{text}`, 5 msgs / 10s (`429`), 2-layer fail-open moderation (`422`) |
-| `POST` | `/api/matches/:id/ask` | Public | `{question}` → `{answer, sources, toolUsed, validated}` |
-| `POST` | `/api/matches/:id/simulate` | Admin (`401`/`403`) | Simulates next delivery immediately |
-| `GET` / `POST` | `/api/push/*` | Public | VAPID key & Web Push wicket alert subscriptions |
-
----
-
-## Tests & Load Test Results
-
-### Automated Unit & Contract Tests (`api`)
-```bash
-cd api
-npm test
-```
-Covers:
-- Pure scoreboard math (wides, no-balls, byes, leg-byes, wickets, over rollover, innings 2 chase & momentum formula)
-- Auth roles & privilege escalation prevention (`401`, `403`, `ADMIN_EMAIL` seed)
-- WebSocket `< 1s` fan-out & reconnect replay with zero gaps/duplicates
-- Prediction over-locking, `409` duplicate prevention, idempotent `10/3/0` scoring, and live leaderboard
-- Chat `429` sliding-window rate limit, `422` English/Hinglish + LLM moderation, and fail-open timeout handling
-- Ask-the-match Mongo aggregations, numeric hallucination fallback validator, prompt-injection & refusal guardrails
-- G1 two-instance Redis Pub/Sub cross-fan-out, G2 innings summary (3 highlights), and Web Push subscription
-
-### 50-Client WebSocket Load Test (`scripts/load-test.ts`)
-Run against the live API server (`http://localhost:4000` backed by MongoDB Atlas + Upstash Redis):
-```bash
-./api/node_modules/.bin/tsx scripts/load-test.ts
-```
-**Measured Results (21 Dec 2026):**
-- **Concurrent Clients**: `50` WebSocket clients subscribed to `demo`
-- **Balls Broadcast**: `5` deliveries (`250 / 250` frames delivered, `0` missing)
-- **Fan-out Latency**: `min = 36 ms`, `p50 = 61 ms`, `p95 = 96 ms`, `max = 100 ms` (target `< 1000 ms`)
-- **Forced Reconnect Gap Test**: Disconnected client #0 at `seq #41`, simulated 3 balls during disconnect + 1 concurrent live ball, reconnected with `since=41` → received contiguous `[42, 43, 44, 45, 46]` (`Lossless reconnect passed: true`).
+`.env` is ignored and is not tracked; `git log -p -- .env` showed no history patches. `.env.example` is tracked. No tracked build output or log files were found; `api/tests/` contains the project's test suite.

@@ -43,7 +43,7 @@ describe('Milestone C predictions, chat & commentary contract tests', () => {
     await ensureSeedData();
     const redis = getRedis();
     // Clear any leftover rate-limit keys for clean run
-    const keys = await redis.keys('chat:rl:demo:*').catch(() => []);
+    const keys = await redis.keys('test:chat:rl:demo:*').catch(() => []);
     if (keys.length > 0) await redis.del(...keys);
 
     server = http.createServer(app);
@@ -132,28 +132,45 @@ describe('Milestone C predictions, chat & commentary contract tests', () => {
 
   it('pushes async commentary over WS without blocking ball delivery', async () => {
     const events: Array<{ type: string; seq?: number; text?: string }> = [];
-    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?matchId=demo&since=6`);
-    await new Promise<void>((resolve) => ws.on('open', resolve));
-    ws.on('message', (data) => {
-      events.push(JSON.parse(data.toString()));
+    const matches = await request(app).get('/api/matches');
+    const since = matches.body.matches.find((match: { id: string }) => match.id === 'demo')?.lastSeq;
+    expect(Number.isInteger(since)).toBe(true);
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?matchId=demo&since=${since}`);
+    const ready = new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error('WS ready timeout')), 4000);
+      ws.on('message', (data) => {
+        const event = JSON.parse(data.toString()) as { type: string; seq?: number; text?: string };
+        events.push(event);
+        if (event.type === 'ready') {
+          clearTimeout(timeout);
+          resolve();
+        }
+      });
+      ws.once('error', (err) => {
+        clearTimeout(timeout);
+        reject(err);
+      });
     });
+    await ready;
 
-    await request(app)
+    const simulated = await request(app)
       .post('/api/matches/demo/simulate')
       .set('Authorization', `Bearer ${adminToken}`)
       .send({ runsBat: 6 });
+    expect(simulated.status).toBe(200);
+    const seq = simulated.body.ball.seq as number;
 
     const start = Date.now();
     while (
-      (!events.some((e) => e.type === 'ball' && e.seq === 7) ||
-        !events.some((e) => e.type === 'commentary' && e.seq === 7)) &&
+      (!events.some((e) => e.type === 'ball' && e.seq === seq) ||
+        !events.some((e) => e.type === 'commentary' && e.seq === seq)) &&
       Date.now() - start < 4000
     ) {
       await new Promise((r) => setTimeout(r, 30));
     }
 
-    const ballEvt = events.find((e) => e.type === 'ball' && e.seq === 7);
-    const commEvt = events.find((e) => e.type === 'commentary' && e.seq === 7);
+    const ballEvt = events.find((e) => e.type === 'ball' && e.seq === seq);
+    const commEvt = events.find((e) => e.type === 'commentary' && e.seq === seq);
     expect(ballEvt).toBeTruthy();
     expect(commEvt).toBeTruthy();
     expect(typeof commEvt?.text).toBe('string');

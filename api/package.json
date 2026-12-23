@@ -2,14 +2,18 @@
   "name": "krikbuzz-api",
   "version": "1.0.0",
   "private": true,
+  "engines": {
+    "node": "20.x"
+  },
   "description": "Krikbuzz Live real-time cricket match centre API & WebSocket hub",
   "main": "dist/index.js",
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
     "start": "node dist/index.js",
-    "test": "vitest run",
-    "test:watch": "vitest",
+    "test": "tsx scripts/runTests.ts",
+    "test:watch": "tsx scripts/runTests.ts --watch",
+    "load-test": "tsx scripts/runLoadTest.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -35,6 +39,7 @@
     "@types/supertest": "^6.0.2",
     "@types/web-push": "^3.6.4",
     "@types/ws": "^8.5.13",
+    "redis-memory-server": "^0.18.2",
     "supertest": "^7.0.0",
     "tsx": "^4.19.2",
     "typescript": "^5.7.3",

@@ -2,7 +2,7 @@ import { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env';
 import { UserRole } from '../db/models';
-import { getRedis } from '../db/redis';
+import { getRedis, redisKey } from '../db/redis';
 
 export interface AuthPayload {
   userId: string;
@@ -69,7 +69,7 @@ export async function loginRateLimit(
   res: Response,
   next: NextFunction
 ): Promise<void> {
-  const key = `ratelimit:login:${req.ip || 'unknown'}`;
+  const key = redisKey(`ratelimit:login:${req.ip || 'unknown'}`);
   const now = Date.now();
   const windowMs = 60_000;
   const maxAttempts = 20;

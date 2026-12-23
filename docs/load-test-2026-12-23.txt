@@ -1,0 +1,19 @@
+Load test date (IST): 2026-12-23
+Environment: NODE_ENV=test; MongoDB test database uses the _test suffix; disposable loopback Redis; simulator disabled.
+Command: ALLOW_REMOTE_TEST=1 npm --prefix api run load-test
+API URL: http://127.0.0.1:64711; WebSocket URL: ws://127.0.0.1:64711
+
+Connecting 50 WebSocket clients to ws://127.0.0.1:64711...
+All 50 clients ready (baseSeq=6).
+
+--- 50-Client Fan-out Results ---
+Clients: 50, Balls tested: 5 (7, 8, 9, 10, 11)
+Delivered frames: 250/250, Missing: 0
+Latency ms -> min: 4, p50: 11, p95: 17, max: 18
+
+Testing forced reconnect with 3-ball gap...
+Triggered seqs after #11: [12, 13, 14, 15]
+Received contiguous seqs (#12..#15): [12, 13, 14, 15]
+Lossless reconnect passed: true
+
+Exit code: 0

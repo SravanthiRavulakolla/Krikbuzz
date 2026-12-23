@@ -26,6 +26,10 @@ function buildRedisClient(name: string): Redis {
   return client;
 }
 
+export function redisKey(key: string): string {
+  return `${env.REDIS_KEY_PREFIX}${key}`;
+}
+
 export function getRedis(): Redis {
   if (!commandClient) {
     commandClient = buildRedisClient('cmd');
