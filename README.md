@@ -38,7 +38,7 @@ No demo credentials need to be shared. On the home page choose **Demo Login** to
 | Grounded Q&A | Seven fixed tools, Mongo queries/aggregations, prompt-injection guard, numeric check and templated fallback, source sequence range. [ask agent](api/src/services/askAgent.ts) |
 | Commentary / summary | Async per-ball commentary with a template fallback; innings summary uses computed stats and validates generated numbers. Commentary itself has no numeric-output validator. [commentary](api/src/services/commentary.ts), [summary](api/src/services/inningsSummary.ts) |
 | Mobile-first client | SSR initial data, scorecard, feed, predictions, chat, Ask AI, reconnect handling, local snapshot, PWA service worker, push controls, and voice input where supported. [home](web/src/app/page.tsx), [client](web/src/components/MatchCentreClient.tsx), [socket hook](web/src/lib/useMatchSocket.ts) |
-| Product quality / accessibility | Responsive layouts, loading/empty/error states, tab roles, live announcements, and visible keyboard focus. Contrast has not had a formal audit. [client](web/src/components/MatchCentreClient.tsx), [focus styles](web/src/app/globals.css) |
+| Product quality / accessibility | Responsive layouts, loading/empty/error states, tab roles, live announcements, and visible keyboard focus. Keyboard and screen-reader behaviour was checked manually; contrast has not had a formal audit. [client](web/src/components/MatchCentreClient.tsx), [focus styles](web/src/app/globals.css) |
 | Status | Server-rendered `/status` page polls public `/api/status`; API reports Redis, simulator, sequence, WS counts and fan-out samples. [status page](web/src/app/status/page.tsx), [route](api/src/routes/status.ts) |
 
 ## Architecture
@@ -107,7 +107,7 @@ $env:ALLOW_REMOTE_TEST='1'
 npm --prefix api test
 ```
 
-All Redis keys and Pub/Sub channels are prefixed with `test:` in test mode. The commentary WebSocket contract waits for `ready` before simulating a ball and asserts against the returned sequence. Previously, a live event on the shared `match:demo` channel could advance the test connection's dedupe cursor beyond the test ball's sequence.
+All Redis keys and Pub/Sub channels are prefixed with `test:` in test mode. The commentary WebSocket contract waits for `ready` before simulating a ball and asserts against the returned sequence.
 
 **Measured 23 December 2026:** API suite `9/9` files and `38/38` tests passed in `59.93s`. It used Atlas database `krikbuzz_test` and disposable loopback Redis. The 50-client load test delivered `250/250` frames with `0` missing; latency was min `4 ms`, p50 `11 ms`, p95 `17 ms`, max `18 ms`. Forced reconnect replayed seqs `12–15` contiguously. The exact output and run command are in [`docs/load-test-2026-12-23.txt`](docs/load-test-2026-12-23.txt).
 
@@ -122,10 +122,13 @@ npm --prefix api run load-test
 
 ## AI use
 
-I asked AI to help draft and refine API routes, WebSocket replay, the match UI, prediction and chat flows, and grounded Q&A. I made the product and architecture decisions, then checked authorization, replay ordering, and Q&A numeric fallbacks against the code and tests. I verified the full API suite at 38/38 and the isolated 50-client load test at 250/250 frames. AI-assisted work did not catch the reconnect, Q&A routing, first-render, Vercel environment, and OneDrive build issues listed below; I found and fixed them through manual testing and deployment troubleshooting.
+- **What AI helped with:** I used it to draft and refine API routes, WebSocket replay, the match UI, prediction and chat flows, and grounded Q&A.
+- **What I decided:** I chose the product behaviour and architecture, including server-side role enforcement, replay ordering, and grounded numeric fallbacks.
+- **How I verified it:** I checked authorization and replay behaviour in code and tests, ran the API suite (38/38) and isolated 50-client load test (250/250 frames), and manually tested deployment and reconnect behaviour. I found and fixed the issues below during those checks.
 
 ## What broke and how I fixed it
 
+- The commentary WebSocket test failed because it shared Redis with live traffic. I added a `test:` key prefix and made the test wait for `ready`.
 - After Wi-Fi returned, a stale closed socket left the page stuck reconnecting. I added socket teardown, capped jittered backoff, and reconnect triggers on network/visibility recovery (`b9719f2`).
 - “Who is currently bowling?” was routed to the wrong Q&A tool because of the `rr` match. I corrected the word-boundary routing and checked the question in contract tests (`51d906c`).
 - The first screen was empty while waiting for the socket. I added server-rendered initial match data and cache-backed loading (`9442f70`).
@@ -138,13 +141,13 @@ I asked AI to help draft and refine API routes, WebSocket replay, the match UI, 
 - **Chat moderation unavailable:** keyword rules still run, then an LLM classifier has a 2-second timeout; LLM errors/timeouts fail open. This means moderation is less complete during provider outages.
 - **Unanswerable Q&A:** prompt-injection patterns, unsupported questions, or missing tool data return “I don't have that in this match's data.” Numeric validation checks numbers, not every factual assertion.
 - **Redis unavailable:** local fan-out and in-memory rate-limit fallbacks continue on an individual process; cross-instance delivery/limits and simulator single-leader behavior are not assured. `/api/status` reports Redis state.
-- **Render free tier:** `render.yaml` selects the free plan. A host cold start can delay the first request; no cold-start timing was measured here.
+- **Render free tier:** `render.yaml` selects the free plan. A host cold start can delay the first request. Cold start time on the free tier isn't measured.
 
 ## Known limitations and next steps
 
 - A WS client connecting with `since=0` gets at most the latest 200 balls; later reconnects with a positive sequence replay all later balls from Mongo. Add a Redis replay ring buffer with a database fallback.
 - WS sends do not implement per-client backpressure or a slow-client resync policy. Add bounded queues, disconnect/resync behavior, and reconnect admission limits.
-- At 100,000 fans, per-instance CPU and socket write buffers are likely to saturate first; a reconnect storm would then increase MongoDB replay load, while slow clients can accumulate unsent data. This is a risk assessment, not a measured capacity result. Scale with more WS/API instances and Redis Pub/Sub, add a Redis replay ring buffer, retain jittered reconnect backoff with admission limits, and use bounded queues with disconnect/resync for slow clients.
+- **Expected first bottlenecks at 100,000 fans:** per-instance CPU and socket write buffers are likely to saturate first; a reconnect storm would then increase MongoDB replay load, while slow clients can accumulate unsent data. This is a risk assessment, not a measured capacity result. Scale with more WS/API instances and Redis Pub/Sub, add a Redis replay ring buffer, retain jittered reconnect backoff with admission limits, and use bounded queues with disconnect/resync for slow clients.
 - Redis failure can cause multiple simulator processes to run independently.
 
 ---
@@ -175,4 +178,5 @@ Environment variables are listed in [`.env.example`](.env.example): database/Red
 
 ## Repository checks
 
-`.env` is ignored and is not tracked; `git log -p -- .env` showed no history patches. `.env.example` is tracked. No tracked build output or log files were found; `api/tests/` contains the project's test suite.
+`.env` is gitignored and has never been committed.
+`.env.example` holds placeholders only.
