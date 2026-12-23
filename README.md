@@ -41,7 +41,7 @@ No demo credentials need to be shared. On the home page choose **Demo Login** to
 
 ## Architecture
 
-The API is TypeScript, Express, `ws`, Mongoose, ioredis, Zod, and compression. The web app uses Next.js 15, React 19, TypeScript, and Tailwind CSS. Versions and the Node.js 20 engine are declared in [`api/package.json`](api/package.json) and [`web/package.json`](web/package.json).
+The API is TypeScript, Express, `ws`, Mongoose, ioredis, Zod, and compression. The web app uses Next.js 15, React 19, TypeScript, and Tailwind CSS. The API declares Node.js 20 and the web app declares Node.js 22 in [`api/package.json`](api/package.json) and [`web/package.json`](web/package.json).
 
 ```mermaid
 flowchart LR
